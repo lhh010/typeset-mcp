@@ -1,0 +1,13 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Build outputs and caches
+out/
+.tmp/
+.typst/
+
+# Generated intermediates (rebuilt by run_demo.py)
+sample.typ
+sample.body.typ
