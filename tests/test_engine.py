@@ -1,7 +1,9 @@
 import base64
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 from typeset_mcp.engine import compile_pdf, set_cache_dir, typeset_markdown
 from typeset_mcp.errors import TypesetError
@@ -9,6 +11,15 @@ from typeset_mcp.mdconvert import markdown_to_typst
 
 FIXTURES = Path(__file__).parent / "fixtures"
 REPO = Path(__file__).resolve().parents[1]
+SCRATCH = REPO / ".tmp"
+
+
+@contextmanager
+def scratch() -> Iterator[Path]:
+    """Project-local scratch dir; never the system TEMP (may be unwritable)."""
+    SCRATCH.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as name:
+        yield Path(name)
 
 # 1x1 transparent PNG.
 PNG_1PX = base64.b64decode(
@@ -22,7 +33,7 @@ class EngineTest(unittest.TestCase):
         set_cache_dir(REPO / ".typst" / "cache")
 
     def test_pipeline_builds_pdf(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with scratch() as tmp:
             markdown = Path(tmp) / "doc.md"
             markdown.write_text(
                 (FIXTURES / "clean.md").read_text(encoding="utf-8"),
@@ -36,7 +47,7 @@ class EngineTest(unittest.TestCase):
             self.assertTrue(Path(receipt["typstSource"]).is_file())
 
     def test_relative_image_resolves(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with scratch() as tmp:
             (Path(tmp) / "dot.png").write_bytes(PNG_1PX)
             markdown = Path(tmp) / "img.md"
             markdown.write_text(
@@ -47,7 +58,7 @@ class EngineTest(unittest.TestCase):
             self.assertTrue(Path(receipt["output"]).is_file())
 
     def test_validation_blocks_build(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with scratch() as tmp:
             markdown = Path(tmp) / "broken.md"
             markdown.write_text(
                 (FIXTURES / "broken.md").read_text(encoding="utf-8"),

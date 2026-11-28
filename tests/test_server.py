@@ -2,7 +2,9 @@ import json
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -10,6 +12,15 @@ from mcp.client.stdio import stdio_client
 FIXTURES = Path(__file__).parent / "fixtures"
 REPO = Path(__file__).resolve().parents[1]
 CACHE = REPO / ".typst" / "cache"
+SCRATCH = REPO / ".tmp"
+
+
+@contextmanager
+def scratch() -> Iterator[Path]:
+    """Project-local scratch dir; never the system TEMP (may be unwritable)."""
+    SCRATCH.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as name:
+        yield Path(name)
 
 EXPECTED_TOOLS = {
     "validate_document",
@@ -37,8 +48,7 @@ def _server(root: Path) -> StdioServerParameters:
 
 class ServerRoundTripTest(unittest.IsolatedAsyncioTestCase):
     async def test_tools_over_stdio(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with scratch() as root:
             markdown = root / "doc.md"
             markdown.write_text(
                 (FIXTURES / "clean.md").read_text(encoding="utf-8"),

@@ -13,7 +13,9 @@ class AuditTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         set_cache_dir(REPO / ".typst" / "cache")
-        holder = tempfile.TemporaryDirectory()
+        scratch_root = REPO / ".tmp"
+        scratch_root.mkdir(exist_ok=True)
+        holder = tempfile.TemporaryDirectory(dir=scratch_root)
         cls.addClassCleanup(holder.cleanup)
         cls.directory = holder.name
         markdown = Path(cls.directory) / "doc.md"

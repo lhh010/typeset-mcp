@@ -67,6 +67,7 @@ args = ["-m", "typeset_mcp"]
 - **草稿/发布分离**：`*.build.typ/pdf` 是草稿对，`publish_document` 才产出最终文件，`remove_source` 保证"只留一个最终文件、无 -v2/-build 残留"（oh-my-ppt 的验收标准）。
 - **审计与渲染同源**：audit 直接读编译出的 PDF（字体嵌入表、文本几何位置），不做第二套口径的估算——上游踩过"审计与渲染脱节导致 Agent 空转"的坑。
 - **审计克制**：错误只有客观缺陷（字体未嵌入、无文本层、结构校验失败），其余全部是 advisory 且按码聚合上限，防止 Agent 被"制造焦虑的警告"拖着跑。
+- **零系统 TEMP 依赖**：所有中间产物都在项目目录内——Typst 包缓存 `.typeset-cache`、草稿对 `*.build.typ/pdf`、发布时的 `.publishing` 原子改名、测试的 `.tmp/`（已 gitignore）。系统 TEMP 在沙箱/受限账户下可能不可写（本机实测 tempfile 会退回 cwd），因此这条按硬约束执行。
 - **进程内转换**：md2typst 以 API 方式调用（字符串进出），绕开其 CLI 在中文 Windows 上用 GBK 读文件的崩溃。
 - **包缓存自管**：typst-py 的默认临时包目录在 Windows 上不可写（os error 5），必须显式 `package_cache_path`。
 
