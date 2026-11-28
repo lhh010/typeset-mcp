@@ -44,6 +44,16 @@ class AuditTest(unittest.TestCase):
             report["metrics"]["fonts"],
         )
 
+    def test_table_geometry_is_measured(self):
+        report = audit_pdf(Path(self.receipt["output"]))
+        geometry = report["metrics"]["tableGeometry"]
+        self.assertTrue(geometry, "expected the clean fixture table to be detected")
+        first = geometry[0]["tables"][0]
+        self.assertEqual(first["columns"], 2)
+        self.assertEqual(first["rows"], 4)
+        self.assertGreater(first["rowPitchPt"], 0)
+        self.assertLess(first["rightPt"], 595 - 62)
+
     def test_inspect_reports_structure(self):
         info = inspect_pdf(Path(self.receipt["output"]))
         self.assertGreaterEqual(info["pages"], 1)
@@ -65,6 +75,12 @@ def _dark_source(text_fill: str) -> str:
         f'#text(fill: rgb("{text_fill}"))[深色页面上的文字样本，用于验证背景色参与对比度计算。]\n'
     )
 
+
+WIDE_TABLE_SOURCE = (
+    '#set page(paper: "a4", margin: 2.2cm)\n'
+    '#set text(lang: "zh", size: 10.5pt, font: ("Times New Roman", "Microsoft YaHei"))\n'
+    '#table(columns: 3, [a], [b], [c], [1], [2], ["' + "z" * 200 + '"])\n'
+)
 
 OVERFLOW_SOURCE = (
     '#set page(paper: "a4", margin: 2cm)\n'
@@ -94,6 +110,11 @@ class ContrastAndGeometryTest(unittest.TestCase):
         self.assertNotIn("LOW_CONTRAST", readable["counts"], readable["counts"])
         unreadable = self._audit_source(_dark_source("#777777"), "dark777.typ")
         self.assertIn("LOW_CONTRAST", unreadable["counts"], unreadable["counts"])
+
+    def test_wide_table_flags_beyond_text_area(self):
+        report = self._audit_source(WIDE_TABLE_SOURCE, "widetable.typ")
+        self.assertIn("TABLE_BEYOND_TEXT_AREA", report["counts"], report["counts"])
+        self.assertTrue(report["metrics"]["tableGeometry"])
 
     def test_long_raw_line_flags_overflow(self):
         report = self._audit_source(OVERFLOW_SOURCE, "overflow.typ")

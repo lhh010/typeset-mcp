@@ -6,6 +6,7 @@ from functools import wraps
 from pathlib import Path
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Image
 from mcp.types import ToolAnnotations
 
 from . import __version__
@@ -17,6 +18,7 @@ from .jsonio import json_text
 from .measure import measure_document as _measure_document
 from .mdlint import validate_markdown
 from .publish import publish
+from .render import render_pages as _render_pages
 from .workspace import resolve
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -29,10 +31,10 @@ mcp = MCPServer(
     description="Typeset Markdown documents to PDF with the Typst engine: validate, build, audit, publish.",
     instructions=(
         "Turn one Markdown file into a final PDF. Order: validate_document, "
-        "typeset_document, audit_document, publish_document; measure_document "
-        "estimates layout risks before compiling. Fix error findings; treat "
-        "advisory findings as judgment calls. Read guide 'workflow' before "
-        "first use and 'authoring' before writing."
+        "typeset_document, audit_document, render_pages, publish_document; "
+        "measure_document estimates layout risks before compiling. Fix error "
+        "findings; treat advisory findings as judgment calls. Read guide "
+        "'workflow' before first use and 'authoring' before writing."
     ),
 )
 
@@ -108,6 +110,27 @@ def audit_document(path: str) -> dict:
     what the reader feels. Geometry estimates are approximate by design.
     """
     return audit_pdf(resolve(path))
+
+
+@mcp.tool(title="Render PDF pages as images", annotations=WRITES, structured_output=False)
+def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> list:
+    """Render pages of a built PDF to PNG files for visual review.
+
+    Returns the first three page images inline plus a JSON receipt listing
+    every rendered file (page, file, width, height). Files land in
+    <stem>.pages/page-N.png next to the PDF. Render the changed pages after
+    edits and inspect them before publishing; keep dpi between 24 and 400.
+    """
+    try:
+        receipt = _render_pages(resolve(path), pages, dpi)
+    except TypesetError as error:
+        return [
+            json_text(
+                {"ok": False, "error": {"code": error.code, "message": error.message}}
+            )
+        ]
+    inline = [Image(path=entry["file"]) for entry in receipt["pages"][:3]]
+    return [json_text({"ok": True, **receipt}), *inline]
 
 
 @mcp.tool(title="Publish a built PDF", annotations=WRITES, structured_output=False)

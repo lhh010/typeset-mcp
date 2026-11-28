@@ -33,6 +33,9 @@ These are the habits behind `validate_document`, `measure_document`, and
 - Images wider than the text area at natural size are auto-constrained
   to the text width (`OVERSIZED_IMAGE` advises shipping a pre-scaled
   file for crisp print).
+- Remote `https://` images work: the build localizes them into
+  `.typeset-assets/` on the next `typeset_document` call (network
+  needed once).
 
 ## Diagrams (mermaid)
 
@@ -50,6 +53,12 @@ These are the habits behind `validate_document`, `measure_document`, and
   frontmatter) plus a generated table of contents; the body starts on
   page 3. A report needs a title (frontmatter `title` or one `#`
   heading) — validation enforces this.
+- `theme: beamer`: 16:9 landscape slides at 18pt; every `##` heading
+  opens a new slide, the cover becomes a title slide. Keep slide bodies
+  to a handful of lines and one idea per slide. Needs a title like
+  report.
+- frontmatter `title`, `author`, and `keywords` are written into the
+  PDF metadata (visible in readers and search).
 
 ## CJK
 

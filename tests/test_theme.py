@@ -6,7 +6,7 @@ from typing import Iterator
 
 from pypdf import PdfReader
 
-from typeset_mcp.audit import audit_pdf
+from typeset_mcp.audit import audit_pdf, inspect_pdf
 from typeset_mcp.engine import set_cache_dir, typeset_markdown
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -56,6 +56,43 @@ class ThemeTest(unittest.TestCase):
             report = audit_pdf(Path(receipt["output"]))
             errors = [f for f in report["findings"] if f["level"] == "error"]
             self.assertEqual(errors, [])
+
+    def test_beamer_theme_builds_slides(self):
+        with scratch() as tmp:
+            markdown = tmp / "beamer.md"
+            markdown.write_text(
+                (FIXTURES / "beamer.md").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            self.assertTrue(Path(receipt["output"]).is_file())
+            self.assertGreaterEqual(receipt["pages"], 4)
+
+            reader = PdfReader(str(Path(receipt["output"])))
+            first = reader.pages[0]
+            self.assertGreater(
+                float(first.mediabox.width),
+                float(first.mediabox.height),
+                "beamer pages must be landscape",
+            )
+            title = first.extract_text() or ""
+            self.assertIn("快速上手指南", title)
+            texts = [page.extract_text() or "" for page in reader.pages]
+            self.assertIn("第一部分", texts[1])
+            self.assertIn("第二部分", texts[2])
+            self.assertIn("总结", texts[3])
+
+    def test_document_metadata_is_written(self):
+        with scratch() as tmp:
+            markdown = tmp / "report.md"
+            markdown.write_text(
+                (FIXTURES / "report.md").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            info = inspect_pdf(Path(receipt["output"]))
+            self.assertEqual(info["metadata"].get("Title"), "深度学习系统年报")
+            self.assertEqual(info["metadata"].get("Author"), "lhh010")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,8 @@
-"""Markdown to Typst source conversion with built-in themes (minimal, report).
+"""Markdown to Typst source conversion with built-in themes.
+
+Themes: minimal (running text), report (cover + outline), beamer (16:9
+slides, one section per slide). Frontmatter title/author/keywords flow into
+the PDF document metadata via #set document.
 
 md2typst.convert() is called in-process on a decoded string, which also
 sidesteps its CLI bug of reading files with the Windows default codec.
@@ -19,11 +23,28 @@ from .layout import TEXT_WIDTH_PT
 
 IMAGE_CALL_RE = re.compile(r'#image\(\s*"([^"]+)"\s*(?:,\s*([^)]*))?\)')
 HEADING_LINE_RE = re.compile(r"(?m)^= (.+)$")
+MAKE_TITLE_CALL_RE = re.compile(r"(?m)^#doc-make-title\(\)\s*\n?")
+KNOWN_THEMES = ("minimal", "report", "beamer")
 
 
 def build_preamble(lang: str, numbering: bool, theme: str = "minimal") -> str:
     page_numbering = 'numbering: "1"' if numbering else "numbering: none"
+    slide_numbering = 'numbering: "1 / 1"' if numbering else "numbering: none"
     language = f'lang: "{lang}"' + (', region: "cn"' if lang == "zh" else "")
+    if theme == "beamer":
+        return f"""// ---- typeset-mcp theme: beamer (CJK-first) ----
+#set page(paper: "presentation-16-9", margin: (x: 1.8cm, y: 1.5cm), {slide_numbering})
+#set text({language}, size: 18pt, font: ("Times New Roman", "Microsoft YaHei"))
+#set par(justify: false, leading: 1.0em)
+#set heading(numbering: none)
+#show heading.where(level: 1): set text(size: 30pt, weight: 700)
+#show heading.where(level: 2): set text(size: 26pt, weight: 700)
+#show heading.where(level: 1): it => {{ pagebreak(weak: true); it }}
+#show heading.where(level: 2): it => {{ pagebreak(weak: true); it }}
+#show raw.where(block: true): set block(fill: luma(245), inset: 10pt, radius: 4pt, width: 100%)
+#show raw.where(block: true): set text(font: ("Consolas", "Microsoft YaHei"), size: 13pt)
+#show raw.where(block: false): set text(font: ("Consolas", "Microsoft YaHei"))
+"""
     return f"""// ---- typeset-mcp theme: {theme} (CJK-first) ----
 #set page(paper: "a4", margin: (x: 2.2cm, y: 2.5cm), {page_numbering})
 #set text({language}, size: 10.5pt, font: ("Times New Roman", "Microsoft YaHei"))
@@ -39,23 +60,43 @@ def _escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def _cover_block(title, subtitle, author, date) -> str:
+def _document_block(settings: dict, title: str | None) -> str:
+    parts: list[str] = []
+    if title:
+        parts.append(f"title: [{_escape(title)}]")
+    author = settings.get("author")
+    if isinstance(author, str) and author:
+        parts.append(f'author: ("{_escape(author)}",)')
+    elif isinstance(author, list) and author:
+        inner = ", ".join(f'"{_escape(str(part))}"' for part in author)
+        parts.append(f"author: ({inner},)")
+    keywords = settings.get("keywords")
+    if isinstance(keywords, list) and keywords:
+        inner = ", ".join(f'"{_escape(str(part))}"' for part in keywords)
+        parts.append(f"keywords: ({inner},)")
+    if not parts:
+        return ""
+    return "#set document(" + ", ".join(parts) + ")\n"
+
+
+def _cover_block(title, subtitle, author, date, sizes=(26, 14, 12)) -> str:
     if isinstance(author, list):
         author = ", ".join(str(part) for part in author)
+    title_size, subtitle_size, meta_size = sizes
     lines = [
         "#align(center + horizon)[",
-        f'  #text(size: 26pt, weight: 700)[{_escape(title)}]',
+        f'  #text(size: {title_size}pt, weight: 700)[{_escape(title)}]',
     ]
     if subtitle:
         lines.append("  #v(0.8em)")
-        lines.append(f'  #text(size: 14pt, fill: luma(90))[{_escape(str(subtitle))}]')
+        lines.append(
+            f'  #text(size: {subtitle_size}pt, fill: luma(90))[{_escape(str(subtitle))}]'
+        )
     meta = " \u00b7 ".join(_escape(str(part)) for part in (author, date) if part)
     if meta:
         lines.append("  #v(1.6em)")
-        lines.append(f"  #text(size: 12pt, fill: luma(100))[{meta}]")
+        lines.append(f"  #text(size: {meta_size}pt, fill: luma(100))[{meta}]")
     lines.append("]")
-    lines.append("#pagebreak()")
-    lines.append("#outline(title: [目录], depth: 2)")
     lines.append("#pagebreak()")
     return "\n".join(lines)
 
@@ -65,7 +106,9 @@ def _constrain_images(body: str, base_dir: Path) -> str:
 
     def replace(match) -> str:
         path, extra = match.group(1), (match.group(2) or "").strip()
-        if (extra and "width" in extra) or re.match(r"^(https?://|data:)", path, re.IGNORECASE):
+        if (extra and "width" in extra) or re.match(
+            r"^(https?://|data:)", path, re.IGNORECASE
+        ):
             return match.group(0)
         candidate = base_dir / path
         if not candidate.is_file():
@@ -94,28 +137,48 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     if not isinstance(numbering, bool):
         numbering = True
     theme = settings.get("theme") if isinstance(settings.get("theme"), str) else None
-    if theme not in ("minimal", "report"):
+    if theme not in KNOWN_THEMES:
         theme = "minimal"
     try:
         body = md2typst.convert(markdown)
     except Exception as error:  # parser internals raise assorted types
         raise TypesetError("CONVERT_FAILED", f"markdown conversion failed: {error}") from error
+    # md2typst renders its own title block from frontmatter title keys; the
+    # themes here own title rendering, so drop the call (the #let variables
+    # stay, inert and reusable by custom stylesheets).
+    body = MAKE_TITLE_CALL_RE.sub("", body)
     if base_dir is not None:
         body = _constrain_images(body, Path(base_dir))
 
     title = settings.get("title")
     heading = HEADING_LINE_RE.search(body)
     heading_text = heading.group(1).strip() if heading else None
+    resolved = title if isinstance(title, str) and title else heading_text
+    front = build_preamble(lang, numbering, theme)
+    if resolved:
+        front += _document_block(settings, resolved)
+
     if theme == "report":
-        resolved = title if isinstance(title, str) and title else heading_text
         cover = ""
         if resolved:
             body = _strip_leading_heading(body, resolved)
             subtitle = str(settings["subtitle"]) if settings.get("subtitle") else None
             author = settings.get("author") if settings.get("author") else ""
             date = str(settings["date"]) if settings.get("date") else ""
-            cover = _cover_block(resolved, subtitle, author, date)
-        return build_preamble(lang, numbering, theme) + "\n" + cover + "\n" + body
+            cover = (
+                _cover_block(resolved, subtitle, author, date)
+                + "\n#outline(title: [目录], depth: 2)\n#pagebreak()\n"
+            )
+        return front + "\n" + cover + "\n" + body
+    if theme == "beamer":
+        cover = ""
+        if resolved:
+            body = _strip_leading_heading(body, resolved)
+            subtitle = str(settings["subtitle"]) if settings.get("subtitle") else None
+            author = settings.get("author") if settings.get("author") else ""
+            date = str(settings["date"]) if settings.get("date") else ""
+            cover = _cover_block(resolved, subtitle, author, date, sizes=(32, 18, 14))
+        return front + "\n" + cover + "\n" + body
     if isinstance(title, str) and title and not heading:
         body = f"= {title}\n\n" + body
-    return build_preamble(lang, numbering, theme) + "\n" + body
+    return front + "\n" + body

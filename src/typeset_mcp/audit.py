@@ -18,7 +18,7 @@ from pathlib import Path
 from pypdf import PdfReader
 
 from .errors import TypesetError
-from .layout import CJK_EM, LATIN_EM
+from .layout import CJK_EM, LATIN_EM, MARGIN_X_PT
 
 MAX_PER_CODE = 6
 ORPHAN_ZONE = 0.13  # bottom fraction of the page where a lone heading is risky
@@ -263,6 +263,86 @@ def _page_walk(page) -> dict:
     }
 
 
+def _detect_tables(runs: list[dict]) -> list[dict]:
+    """Heuristic table geometry from text runs.
+
+    Rows are runs sharing a baseline; columns are horizontal gaps wider
+    than 8pt. Consecutive multi-segment rows form one table. The result
+    feeds TABLE_BEYOND_TEXT_AREA and the tableGeometry metrics.
+    """
+    if not runs:
+        return []
+    ordered = sorted(runs, key=lambda run: (round(run["yTop"], 1), run["x"]))
+    rows: list[list[dict]] = []
+    current: list[dict] = []
+    baseline = None
+    for run in ordered:
+        if baseline is None or abs(run["yTop"] - baseline) <= 2.5:
+            if baseline is None:
+                baseline = run["yTop"]
+            current.append(run)
+        else:
+            rows.append(current)
+            current = [run]
+            baseline = run["yTop"]
+    if current:
+        rows.append(current)
+
+    table_rows: list[dict] = []
+    for row in rows:
+        row = sorted(row, key=lambda run: run["x"])
+        segments = 1
+        for previous, run in zip(row, row[1:]):
+            gap = run["x"] - (
+                previous["x"] + _estimated_width(previous["text"], previous["size"])
+            )
+            if gap > 8.0:
+                segments += 1
+        right = max(
+            run["x"] + _estimated_width(run["text"], run["size"]) for run in row
+        )
+        table_rows.append(
+            {
+                "yTop": row[0]["yTop"],
+                "segments": segments,
+                "left": row[0]["x"],
+                "right": right,
+            }
+        )
+
+    blocks: list[list[dict]] = []
+    block: list[dict] = []
+    for row in table_rows:
+        if row["segments"] >= 2:
+            if block and row["yTop"] - block[-1]["yTop"] > 80.0:
+                blocks.append(block)
+                block = []
+            block.append(row)
+        elif block:
+            blocks.append(block)
+            block = []
+    if block:
+        blocks.append(block)
+
+    tables = []
+    for rows_block in blocks:
+        pitches = [
+            later["yTop"] - earlier["yTop"]
+            for earlier, later in zip(rows_block, rows_block[1:])
+        ]
+        median_pitch = sorted(pitches)[len(pitches) // 2] if pitches else 0.0
+        tables.append(
+            {
+                "rows": len(rows_block),
+                "columns": max(row["segments"] for row in rows_block),
+                "leftPt": round(min(row["left"] for row in rows_block), 1),
+                "rightPt": round(max(row["right"] for row in rows_block), 1),
+                "rowPitchPt": round(median_pitch, 1),
+            }
+        )
+    return tables
+
+
 def audit_pdf(path: Path) -> dict:
     """Audit a built PDF and return findings plus metrics."""
     reader = _open(path)
@@ -283,6 +363,7 @@ def audit_pdf(path: Path) -> dict:
     total_chars = sum(
         len(run["text"]) for walk in page_walks for run in walk["runs"]
     )
+    table_geometry: list[dict] = []
 
     for name, info in sorted(fonts_by_name.items()):
         if not info["embedded"] and name not in STANDARD_14:
@@ -322,6 +403,21 @@ def audit_pdf(path: Path) -> dict:
                 )
             )
             continue
+        page_tables = _detect_tables(runs)
+        if page_tables and len(table_geometry) < 8:
+            table_geometry.append({"page": number, "tables": page_tables[:6]})
+        text_area_edge = width - MARGIN_X_PT
+        for table in page_tables:
+            if table["rightPt"] > text_area_edge + 6.0:
+                findings.append(
+                    PdfFinding(
+                        "TABLE_BEYOND_TEXT_AREA",
+                        "advisory",
+                        number,
+                        f"table runs to {table['rightPt']:.0f}pt, past the {text_area_edge:.0f}pt text-area edge ({table['rows']} rows x {table['columns']} columns)",
+                        "Narrow the columns or shorten cell content; tables should not enter the margin.",
+                    )
+                )
         lowest_y_top = max(run["yTop"] for run in runs)
         for run in runs:
             edge = run["x"] + _estimated_width(run["text"], run["size"])
@@ -388,6 +484,7 @@ def audit_pdf(path: Path) -> dict:
             "chars": total_chars,
             "bodySizePt": body_size,
             "fonts": sorted(fonts_by_name.values(), key=lambda f: f["name"]),
+            "tableGeometry": table_geometry,
         },
     }
 

@@ -18,9 +18,17 @@ and the published file stay separate until you publish deliberately.
 4. `audit_document` on the built PDF — findings come from the rendered
    output, not guesses. Fix errors; weigh advisories against what the
    reader will actually feel.
-5. `publish_document` — copies the draft to its final filename with a
+5. `render_pages` — renders pages to PNG (first three come back inline)
+   for a visual check before publishing; render only the pages that
+   changed.
+6. `publish_document` — copies the draft to its final filename with a
    sha256 fingerprint. `replace=true` overwrites; `remove_source=true`
    clears the draft pair so exactly one final file remains.
+
+Remote images are localized automatically on the next build: they are
+downloaded into `.typeset-assets/` once, and the reference is rewritten,
+so later builds are offline. Failed downloads fall back to letting Typst
+fetch the URL at compile time.
 
 ## Calibration
 

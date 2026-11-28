@@ -4,7 +4,7 @@ Markdown → PDF 排版 MCP。方法论参考 [oh-my-ppt-skill](https://gitee.co
 
 ## 状态
 
-Phase 2 完成：**8 个工具 + 双主题（minimal/report）+ mermaid 图表 + 对比度审计 + 写前估算，21 项测试全绿**（含 stdio 真实 MCP 客户端往返）。
+Phase 3 完成：**9 个工具 + 三主题（minimal/report/beamer）+ 视觉复核 + 表格几何实测 + 外链图片本地化 + PDF 元数据，31 项测试全绿**（含 stdio 真实 MCP 客户端往返，含内联图片返回）。
 
 ```
 uv sync
@@ -16,19 +16,21 @@ uv run python -X utf8 -m unittest discover -s tests -v
 | 工具 | 作用 |
 |---|---|
 | `validate_document` | frontmatter schema + Markdown 结构 lint（错误/建议分级，按码聚合防刷屏）；图片格式与超宽检查 |
-| `measure_document` | 写前估算：表格列宽 / 代码行宽 / 图片宽度 vs 版心，粗略页数（TABLE_TOO_WIDE / CODE_LINE_TOO_LONG / IMAGE_TOO_WIDE） |
-| `typeset_document` | 校验通过后构建 `<stem>.build.typ` + `<stem>.build.pdf`（草稿对）；mermaid 块经 mmdr 包在编译期渲染；超宽图片自动约束到版心 |
+| `measure_document` | 写前估算：表格列宽 / 代码行宽 / 图片宽度 vs 版心，粗略页数 |
+| `typeset_document` | 校验前置的草稿构建；mermaid 经 mmdr 编译期渲染；超宽图片自动约束；**外链图片自动本地化到 `.typeset-assets/`**（失败则回退 Typst 自行抓取）；frontmatter title/author/keywords 写入 **PDF 元数据** |
 | `inspect_document` | PDF 结构报告：页数、字体、元数据、文本抽样 |
-| `audit_document` | **内容流级**排版审计：字体未嵌入（错误）、无文本层（错误）、对比度（WCAG AA，背景色参与计算）、文字超边距、孤行标题、空白页（建议） |
-| `publish_document` | 显式发布：sha256 指纹、replace、remove_source 清除草稿 |
+| `audit_document` | 内容流级排版审计：字体未嵌入（错误）、无文本层（错误）、对比度（WCAG AA）、文字超边距、孤行标题、空白页（建议）；**表格几何实测**（行列数、行距、右边界 → TABLE_BEYOND_TEXT_AREA） |
+| `render_pages` | **页级 PNG 渲染**（pypdfium2）：前 3 页内联返回，全部文件落 `<stem>.pages/`；供视觉复核 |
+| `publish_document` | 显式发布：sha256 指纹、replace、remove_source 清草稿 |
 | `list_guides` / `read_guide` | 渐进式方法论文档（workflow / authoring） |
 
 ## 主题
 
-- `minimal`（默认）：正文直排、页码。
-- `report`：居中封面（title/subtitle/author/date 取自 frontmatter）+ 自动目录页，正文从第 3 页开始；H1 与封面标题同名时自动去重。
+- `minimal`（默认）：A4 正文直排、页码。
+- `report`：居中封面 + 自动目录页，正文从第 3 页开始；H1 与封面标题同名时自动去重。
+- `beamer`：**16:9 幻灯片**，正文 18pt、标题 30/26pt 加粗，每个 `##` 开启新页（弱分页，不产生空页），封面即标题页。
 
-frontmatter 键：`title` `subtitle` `author` `date`（str 或 ISO 日期）`lang` `theme` `numbering` `keywords`。
+frontmatter 键：`title` `subtitle` `author` `date`（str 或 ISO 日期）`lang` `theme` `numbering` `keywords`；title/author/keywords 流入 PDF 元数据。
 
 ## 接入
 
@@ -59,40 +61,42 @@ args = ["-m", "typeset_mcp"]
 | 组件 | 版本 |
 |---|---|
 | Python | 3.13（uv 托管，需 ≥3.12） |
-| mcp | 2.3.0（2.x：MCPServer API） |
+| mcp | 2.3.0（2.x：MCPServer API，支持 Image 内联返回） |
 | typst（typst-py） | 0.15.2 |
+| pypdfium2 / pillow | 5.15.2 / 13.0（页面渲染） |
 | md2typst | 0.3.7 |
 | pypdf | 7.2.0 |
 
 ## 实测数据
 
 - 冷编译（含包下载 + 字体扫描）：3.5 s；热编译：**~420 ms**
-- 21 项测试 9.2 s（fixtures 无数学公式 → 离线可跑；mermaid/math 首次需联网下载包并缓存）
-- 对比度与坐标审计基于 PDF 内容流（`cm`/`Tm`/`rg`/`scn` 操作符），与渲染同源
+- 31 项测试 13 s（fixtures 无数学公式 → 离线可跑；mermaid/math 首次需联网下载包并缓存）
+- 对比度/坐标/表格几何审计均基于 PDF 内容流，与渲染同源
 
 ## 设计要点（为什么这样做）
 
-- **草稿/发布分离**：`*.build.typ/pdf` 是草稿对，`publish_document` 才产出最终文件，`remove_source` 保证"只留一个最终文件、无 -v2/-build 残留"（oh-my-ppt 的验收标准）。
-- **审计与渲染同源**：audit 解析编译产物的内容流——文本位置来自 `cm×Tm` 矩阵、颜色来自 `rg/g/k/scn` 操作符、背景来自大面积填充矩形——不做第二套口径的估算。上游踩过"审计与渲染脱节导致 Agent 空转"的坑；本项目的旧版只读 `Tm` 导致坐标恒为 (0,0)，已在 Phase 2 修复并由溢出测试锁定。
-- **审计克制**：错误只有客观缺陷（字体未嵌入、无文本层、结构校验失败），其余全部是 advisory 且按码聚合上限；对比度按 WCAG AA（正文 4.5:1、大字 3:1），阈值分级。
-- **写前估算与写后审计互补**：`measure_document` 用字形宽度启发式在编译前预警（表格/代码/图片），`audit_document` 用真实产物回验；两者都只报"读者会疼"的风险。
-- **零系统 TEMP 依赖**：所有中间产物都在项目目录内——Typst 包缓存 `.typeset-cache`、草稿对、发布 `.publishing` 原子改名、测试 `.tmp/`。系统 TEMP 在沙箱/受限账户下可能不可写（本机实测 tempfile 退回 cwd），按硬约束执行。
-- **进程内转换**：md2typst 以 API 方式调用（字符串进出），绕开其 CLI 在中文 Windows 上用 GBK 读文件的崩溃。
-- **包缓存自管**：typst-py 的默认临时包目录在 Windows 上不可写（os error 5），必须显式 `package_cache_path`。
+- **草稿/发布分离**：`*.build.typ/pdf` 是草稿对，`publish_document` 才产出最终文件，`remove_source` 保证"只留一个最终文件、无 -v2/-build 残留"。
+- **审计与渲染同源**：audit 解析编译产物的内容流——文本位置来自 `cm×Tm` 矩阵、颜色来自 `rg/g/k/scn` 操作符、背景来自大面积填充矩形、表格几何来自基线聚类——不做第二套口径的估算。
+- **审计克制**：错误只有客观缺陷（字体未嵌入、无文本层、结构校验失败），其余全部是 advisory 且按码聚合上限；对比度按 WCAG AA（正文 4.5:1、大字 3:1）。
+- **写前估算与写后审计互补**：`measure_document` 用字形宽度启发式在编译前预警；`audit_document` 用真实产物回验（含表格右边界实测）。
+- **视觉复核闭环**：`render_pages` 让多模态 Agent 亲眼看到页面（前 3 页内联），文字审计之外的"美观问题"交给眼睛。
+- **本地化优先**：外链图片下载一次进 `.typeset-assets/` 并重写引用，之后离线可复现；下载失败回退 Typst 抓取，构建不断链。
+- **零系统 TEMP 依赖**：所有中间产物都在项目目录内——Typst 包缓存、草稿对、`.publishing` 原子改名、`.pages/` 渲染产物、`.typeset-assets/`、测试 `.tmp/`。
+- **进程内转换**：md2typst 以 API 调用（字符串进出），绕开其 CLI 在中文 Windows 上用 GBK 读文件的崩溃。
 
 ## 踩坑记录
 
-1. md2typst CLI 在中文 Windows 崩溃（`Path.read_text()` 无编码参数）→ 进程内调用规避；测试/服务进程统一 `-X utf8`。
-2. typst-py 默认包缓存目录创建被拒 → `package_cache_path` 指向项目内目录。
+1. md2typst CLI 在中文 Windows 崩溃（`Path.read_text()` 无编码参数）→ 进程内调用规避。
+2. typst-py 默认包缓存目录创建被拒（os error 5）→ `package_cache_path` 指向项目内目录。
 3. PyPI 大 wheel 超时 → `UV_HTTP_TIMEOUT=600`。
 4. `@preview/*` 包（math→mitex、mermaid→mmdr）首编需联网 → 离线场景预置 `.typeset-cache`。
 5. YAML 的 `date: 2026-11-28` 会被解析成 `datetime.date` → frontmatter 校验接受 str/date/datetime。
-6. typst-py PNG 输出仅支持单页文档 → 视觉预览需截取单页或分页渲染。
+6. typst-py PNG 输出仅支持单页文档 → 渲染用 pypdfium2。
+7. md2typst 见到 frontmatter title 就自动调 `#doc-make-title()` 渲染自己的标题块（beamer 下会独占一页）→ 统一由主题渲染标题，正则移除其调用。
 
-## 下一步（Phase 3 候选）
+## 下一步（Phase 4 候选）
 
-- `render_pages`：页级 PNG 视觉复核工具（供多模态模型检查）
-- 审计规则扩展：脚注位置、表格行高实测、孤行标题的精确度量
-- 主题扩展：beamer 演示风格、自定义样式表注入
-- 源码摄入：外链图片本地化、`source-ingestion` guide
-- 发布元数据：PDF 标题/作者写入（core properties）
+- 自定义样式表注入（frontmatter `stylesheet`）
+- 脚注/引用类审计规则；表格行高分页检测
+- 草稿工作区（build 目录可配）与多文档项目支持
+- Claude Code / DSH 实战接入与反馈驱动迭代

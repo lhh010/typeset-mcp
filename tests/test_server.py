@@ -25,8 +25,10 @@ def scratch() -> Iterator[Path]:
 EXPECTED_TOOLS = {
     "validate_document",
     "typeset_document",
+    "measure_document",
     "inspect_document",
     "audit_document",
+    "render_pages",
     "publish_document",
     "list_guides",
     "read_guide",
@@ -86,6 +88,39 @@ class ServerRoundTripTest(unittest.IsolatedAsyncioTestCase):
 
                     guide = _text(await session.call_tool("read_guide", {"name": "workflow"}))
                     self.assertIn("Workflow", guide)
+
+                    info = json.loads(
+                        _text(
+                            await session.call_tool(
+                                "inspect_document", {"path": str(pdf)}
+                            )
+                        )
+                    )
+                    self.assertEqual(
+                        info["metadata"].get("Title"), "验收测试文档"
+                    )
+
+                    rendered = await session.call_tool(
+                        "render_pages", {"path": str(pdf), "pages": [1]}
+                    )
+                    kinds = [block.type for block in rendered.content]
+                    self.assertIn("text", kinds)
+                    self.assertIn("image", kinds)
+                    render_payload = json.loads(
+                        next(
+                            block.text
+                            for block in rendered.content
+                            if block.type == "text"
+                        )
+                    )
+                    self.assertTrue(render_payload["ok"], render_payload)
+                    self.assertEqual(len(render_payload["pages"]), 1)
+                    self.assertTrue(
+                        Path(render_payload["pages"][0]["file"]).is_file()
+                    )
+                    self.assertLessEqual(
+                        len([b for b in rendered.content if b.type == "image"]), 3
+                    )
 
                     payload = json.loads(
                         _text(

@@ -33,7 +33,7 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "numbering": "bool",
     "keywords": "list",
 }
-KNOWN_THEMES = ("minimal", "report")
+KNOWN_THEMES = ("minimal", "report", "beamer")
 
 FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
@@ -71,7 +71,7 @@ def validate_markdown(path: Path) -> dict:
     _check_frontmatter(frontmatter, findings)
     stats = _check_structure(body, base, path.parent, findings)
     if (
-        frontmatter.get("theme") == "report"
+        frontmatter.get("theme") in ("report", "beamer")
         and not stats.get("h1")
         and not frontmatter.get("title")
     ):
@@ -80,7 +80,7 @@ def validate_markdown(path: Path) -> dict:
                 "REPORT_NEEDS_TITLE",
                 "error",
                 1,
-                "theme 'report' needs a title for the cover (frontmatter 'title' or a level-1 heading)",
+                f"theme '{frontmatter.get('theme')}' needs a title for the cover slide (frontmatter 'title' or a level-1 heading)",
                 "",
             )
         )
@@ -303,6 +303,16 @@ def _check_structure(
             images += 1
             target = image_match.group(1)
             if _is_remote(target):
+                if target.lower().startswith("http"):
+                    findings.append(
+                        Finding(
+                            "REMOTE_IMAGE",
+                            "advisory",
+                            lineno,
+                            f"image '{target[:80]}' is remote",
+                            "typeset_document localizes it on the next build (needs network once); failures fall back to Typst fetching it at compile time.",
+                        )
+                    )
                 continue
             candidate = doc_dir / target
             if not candidate.is_file():

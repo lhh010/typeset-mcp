@@ -16,6 +16,7 @@ import typst
 from pypdf import PdfReader
 
 from .errors import TypesetError
+from .imagefetch import localize_images
 from .mdconvert import markdown_to_typst
 from .mdlint import validate_markdown
 
@@ -83,6 +84,7 @@ def typeset_markdown(path: Path) -> dict:
             details={"validation": report},
         )
     text = path.read_text(encoding="utf-8")
+    text, localized = localize_images(text, path.parent)
     source = markdown_to_typst(text, report["frontmatter"], base_dir=path.parent)
     typ_path = path.with_name(path.stem + ".build.typ")
     typ_path.write_text(source, encoding="utf-8")
@@ -97,4 +99,6 @@ def typeset_markdown(path: Path) -> dict:
             "advisoryCount": report["advisoryCount"],
         }
     )
+    if localized:
+        receipt["localizedImages"] = localized
     return receipt
