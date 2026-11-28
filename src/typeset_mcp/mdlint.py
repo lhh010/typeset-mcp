@@ -1,0 +1,348 @@
+"""validate_document: YAML frontmatter schema and Markdown structure lint.
+
+Level policy (deliberate):
+- "error": typesetting fails or output clearly misleads (broken fence,
+  ragged table, missing image, unreadable file).
+- "advisory": typography risk the author may accept after reading it.
+
+Findings are capped per code; `counts` carries true totals so a noisy
+rule cannot flood the loop (audit-calibration lesson).
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import yaml
+
+from .errors import TypesetError
+
+KNOWN_FRONTMATTER: dict[str, str] = {
+    "title": "str",
+    "subtitle": "str",
+    "author": "str|list",
+    "date": "str",
+    "lang": "str",
+    "theme": "str",
+    "numbering": "bool",
+    "keywords": "list",
+}
+KNOWN_THEMES = ("minimal",)
+
+FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+FENCE_RE = re.compile(r"^(```+|~~~+)")
+IMAGE_RE = re.compile(r"!\[[^\]]*\]\(\s*([^)\s]+)(?:\s[^)]*)?\)")
+LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(\s*([^)\s]+)(?:\s[^)]*)?\)")
+TABLE_ROW_RE = re.compile(r"^\s*\|(.*)\|\s*$")
+TABLE_SEP_RE = re.compile(r"^\s*\|?[\s:|-]*-+[\s:|-]*\|?\s*$")
+MAX_PER_CODE = 8
+LONG_CODE_LINE = 92
+
+
+@dataclass
+class Finding:
+    code: str
+    level: str
+    line: int
+    message: str
+    hint: str
+
+
+def validate_markdown(path: Path) -> dict:
+    """Lint one Markdown document; returns ok, findings, frontmatter, stats."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError as error:
+        raise TypesetError("FILE_NOT_FOUND", f"{path} does not exist") from error
+    except UnicodeDecodeError as error:
+        raise TypesetError(
+            "ENCODING_NOT_UTF8", f"{path} is not valid UTF-8 ({error})"
+        ) from error
+
+    findings: list[Finding] = []
+    frontmatter, body, base = _split_frontmatter(text, findings)
+    _check_frontmatter(frontmatter, findings)
+    stats = _check_structure(body, base, path.parent, findings)
+
+    errors = [f for f in findings if f.level == "error"]
+    counts: Counter[str] = Counter(f.code for f in findings)
+    capped: list[Finding] = []
+    seen: Counter[str] = Counter()
+    for finding in findings:
+        seen[finding.code] += 1
+        if seen[finding.code] <= MAX_PER_CODE:
+            capped.append(finding)
+    return {
+        "ok": not errors,
+        "errorCount": len(errors),
+        "advisoryCount": len(findings) - len(errors),
+        "counts": dict(counts),
+        "findings": [asdict(f) for f in capped],
+        "frontmatter": frontmatter,
+        "stats": stats,
+    }
+
+
+def _split_frontmatter(text: str, findings: list[Finding]) -> tuple[dict, str, int]:
+    match = FRONTMATTER_RE.match(text)
+    if not match:
+        return {}, text, 0
+    raw, body = match.group(1), text[match.end() :]
+    base = raw.count("\n") + 2
+    try:
+        data = yaml.safe_load(raw)
+    except yaml.YAMLError as error:
+        findings.append(
+            Finding(
+                "FRONTMATTER_PARSE",
+                "error",
+                1,
+                f"frontmatter is not valid YAML: {getattr(error, 'problem', error)}",
+                "Fix the YAML between the --- markers.",
+            )
+        )
+        return {}, body, base
+    if data is None:
+        return {}, body, base
+    if not isinstance(data, dict):
+        findings.append(
+            Finding(
+                "FRONTMATTER_NOT_MAPPING",
+                "error",
+                1,
+                "frontmatter must be a YAML mapping of keys",
+                "Use 'key: value' lines.",
+            )
+        )
+        return {}, body, base
+    return data, body, base
+
+
+def _check_frontmatter(frontmatter: dict, findings: list[Finding]) -> None:
+    for key, value in frontmatter.items():
+        spec = KNOWN_FRONTMATTER.get(key)
+        if spec is None:
+            findings.append(
+                Finding(
+                    "UNKNOWN_FRONTMATTER_KEY",
+                    "advisory",
+                    1,
+                    f"unknown frontmatter key '{key}'",
+                    "Known keys: " + ", ".join(sorted(KNOWN_FRONTMATTER)) + ".",
+                )
+            )
+            continue
+        checks = {
+            "str": lambda v: isinstance(v, str) and v != "",
+            "str|list": lambda v: isinstance(v, (str, list)),
+            "bool": lambda v: isinstance(v, bool),
+            "list": lambda v: isinstance(v, list),
+        }
+        if not checks[spec](value):
+            findings.append(
+                Finding(
+                    "FRONTMATTER_TYPE",
+                    "error",
+                    1,
+                    f"frontmatter key '{key}' must be {spec}",
+                    "",
+                )
+            )
+    theme = frontmatter.get("theme")
+    if isinstance(theme, str) and theme not in KNOWN_THEMES:
+        findings.append(
+            Finding(
+                "UNKNOWN_THEME",
+                "advisory",
+                1,
+                f"theme '{theme}' is not built in",
+                f"Built-in themes: {', '.join(KNOWN_THEMES)}; 'minimal' is used instead.",
+            )
+        )
+
+
+def _cells(line: str) -> list[str]:
+    row = TABLE_ROW_RE.match(line)
+    inner = row.group(1) if row else line.strip().strip("|")
+    return inner.split("|")
+
+
+def _is_remote(target: str) -> bool:
+    return bool(
+        re.match(r"^(https?://|mailto:|data:|#)", target, re.IGNORECASE)
+    )
+
+
+def _check_structure(
+    body: str, base: int, doc_dir: Path, findings: list[Finding]
+) -> dict:
+    lines = body.splitlines()
+    fence = ""
+    fence_line = 0
+    prev_level = 0
+    h1_count = 0
+    heading_lines: dict[str, int] = {}
+    code_blocks = 0
+    code_lines = 0
+    images = 0
+    tables = 0
+    words_latin = 0
+    chars_cjk = 0
+    table_header_cells = 0
+    in_table = False
+
+    for index, line in enumerate(lines, start=1):
+        lineno = base + index
+        if fence:
+            code_lines += 1
+            if len(line) > LONG_CODE_LINE:
+                findings.append(
+                    Finding(
+                        "LONG_CODE_LINE",
+                        "advisory",
+                        lineno,
+                        f"code line is {len(line)} characters",
+                        f"Wrap or shorten it; over ~{LONG_CODE_LINE} characters the code block overflows.",
+                    )
+                )
+            if line.startswith(fence[:3]):
+                fence = ""
+                code_blocks += 1
+            continue
+
+        fence_match = FENCE_RE.match(line)
+        if fence_match:
+            fence = fence_match.group(1)[:3]
+            fence_line = lineno
+            code_blocks += 0
+            in_table = False
+            continue
+
+        if in_table:
+            if "|" in line and line.strip():
+                cells = _cells(line)
+                if table_header_cells and len(cells) != table_header_cells:
+                    findings.append(
+                        Finding(
+                            "TABLE_COLUMN_MISMATCH",
+                            "error",
+                            lineno,
+                            f"table row has {len(cells)} cells; the header has {table_header_cells}",
+                            "Every body row must match the header's column count.",
+                        )
+                    )
+            else:
+                in_table = False
+
+        separator = TABLE_SEP_RE.match(line) and "-" in line and "|" in line
+        if separator and index >= 2 and "|" in lines[index - 2]:
+            header_cells = _cells(lines[index - 2])
+            table_header_cells = len(header_cells)
+            tables += 1
+            in_table = True
+            continue
+
+        heading_match = HEADING_RE.match(line)
+        if heading_match:
+            level, heading_text = len(heading_match.group(1)), heading_match.group(2)
+            if level == 1:
+                h1_count += 1
+            if prev_level and level > prev_level + 1:
+                findings.append(
+                    Finding(
+                        "HEADING_SKIP",
+                        "advisory",
+                        lineno,
+                        f"heading level jumps from {prev_level} to {level}",
+                        "Increase one level at a time so the outline stays readable.",
+                    )
+                )
+            prev_level = level
+            key = re.sub(r"\s+", " ", heading_text.strip().lower())
+            if key in heading_lines:
+                findings.append(
+                    Finding(
+                        "DUPLICATE_HEADING",
+                        "advisory",
+                        lineno,
+                        f"heading '{heading_text.strip()[:40]}' repeats line {heading_lines[key]}",
+                        "Give sections distinct titles.",
+                    )
+                )
+            else:
+                heading_lines[key] = lineno
+            continue
+
+        for image_match in IMAGE_RE.finditer(line):
+            images += 1
+            target = image_match.group(1)
+            if not _is_remote(target) and not (doc_dir / target).is_file():
+                findings.append(
+                    Finding(
+                        "MISSING_IMAGE",
+                        "error",
+                        lineno,
+                        f"image '{target}' does not exist next to the document",
+                        "Fix the path or add the file.",
+                    )
+                )
+        for link_match in LINK_RE.finditer(line):
+            target = link_match.group(1)
+            if not _is_remote(target) and not (doc_dir / target).exists():
+                findings.append(
+                    Finding(
+                        "MISSING_LINK_TARGET",
+                        "advisory",
+                        lineno,
+                        f"link target '{target}' does not exist",
+                        "",
+                    )
+                )
+        words_latin += len(re.findall(r"[A-Za-z0-9]+", line))
+        chars_cjk += len(re.findall(r"[\u4e00-\u9fff]", line))
+
+    if fence:
+        findings.append(
+            Finding(
+                "UNCLOSED_CODE_FENCE",
+                "error",
+                fence_line,
+                "code fence opened here is never closed",
+                f"Close it with a matching '{fence}'.",
+            )
+        )
+    if not body.strip():
+        findings.append(
+            Finding(
+                "EMPTY_DOCUMENT",
+                "error",
+                1,
+                "document has no content",
+                "Write content below the frontmatter.",
+            )
+        )
+    elif h1_count == 0:
+        findings.append(
+            Finding(
+                "H1_MISSING",
+                "advisory",
+                1,
+                "no level-1 heading; the title falls back to the filename",
+                "Start the document with a single '# title' line.",
+            )
+        )
+
+    return {
+        "lines": len(lines),
+        "codeBlocks": code_blocks,
+        "codeLines": code_lines,
+        "tables": tables,
+        "images": images,
+        "headings": len(heading_lines),
+        "wordsLatin": words_latin,
+        "charsCjk": chars_cjk,
+    }

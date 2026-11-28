@@ -1,0 +1,33 @@
+<!-- description: The loop from Markdown draft to published PDF; read before first use. -->
+# Workflow
+
+typeset-mcp turns one Markdown file into a print-quality PDF. The draft
+and the published file stay separate until you publish deliberately.
+
+1. **Author** the Markdown next to its assets; images are referenced by
+   path relative to the document. Optional YAML frontmatter keys:
+   `title`, `lang` (default `zh`), `theme` (built-in: `minimal`),
+   `numbering` (default true).
+2. `validate_document` — fix every **error** finding. **Advisory**
+   findings are judgment calls: read, decide, move on.
+3. `typeset_document` — validates again, then builds
+   `<stem>.build.typ` and `<stem>.build.pdf` beside the document. The
+   generated Typst source is readable; inspect it when a compile fails.
+4. `audit_document` on the built PDF — findings come from the rendered
+   output, not guesses. Fix errors; weigh advisories against what the
+   reader will actually feel.
+5. `publish_document` — copies the draft to its final filename with a
+   sha256 fingerprint. `replace=true` overwrites; `remove_source=true`
+   clears the draft pair so exactly one final file remains.
+
+## Calibration
+
+- An advisory is a risk signal, not a failure. Chasing every advisory
+  burns turns; chase the ones that name real reader pain.
+- Re-run only what changed: content edits mean `typeset_document` then
+   `audit_document` again (audit reads the fresh PDF).
+- Warm compiles take well under a second; do not batch edits out of
+  fear of recompiling.
+- On `COMPILE_FAILED` read the message: it carries Typst's file, line,
+  and column. Math (`$...$`) needs the mitex package; the first compile
+  downloads it, later compiles use the cache.

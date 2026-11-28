@@ -11,3 +11,7 @@ out/
 # Generated intermediates (rebuilt by run_demo.py)
 sample.typ
 sample.body.typ
+# typeset build artifacts and caches
+*.build.typ
+*.build.pdf
+.typeset-cache/

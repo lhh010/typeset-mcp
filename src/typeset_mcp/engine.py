@@ -1,0 +1,100 @@
+"""Typst compilation engine and the typeset pipeline.
+
+Build artifacts land next to the Markdown source as <stem>.build.typ and
+<stem>.build.pdf so relative asset paths resolve and the agent can read
+the generated Typst source; publish_document turns a draft into the
+final file.
+"""
+
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+import typst
+from pypdf import PdfReader
+
+from .errors import TypesetError
+from .mdconvert import markdown_to_typst
+from .mdlint import validate_markdown
+
+_cache_dir: Path | None = None
+
+
+def set_cache_dir(path: Path) -> None:
+    global _cache_dir
+    _cache_dir = Path(path)
+
+
+def cache_dir() -> Path:
+    """Package cache; a project-local default because the system default
+    temporary location is not reliably writable on Windows."""
+    return _cache_dir or Path.cwd() / ".typeset-cache"
+
+
+def default_font_paths() -> list[str]:
+    if sys.platform == "win32":
+        return [r"C:\Windows\Fonts"]
+    if sys.platform == "darwin":
+        return ["/System/Library/Fonts", "/Library/Fonts"]
+    return ["/usr/share/fonts", "/usr/local/share/fonts"]
+
+
+def compile_pdf(
+    source: Path,
+    output: Path,
+    *,
+    font_paths: list[str] | None = None,
+    package_cache_path: Path | None = None,
+) -> dict:
+    """Compile one .typ file; returns a receipt or raises COMPILE_FAILED."""
+    cache = Path(package_cache_path) if package_cache_path else cache_dir()
+    cache.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+    try:
+        typst.compile(
+            str(source),
+            output=str(output),
+            root=str(source.parent),
+            font_paths=default_font_paths() if font_paths is None else font_paths,
+            package_path=None,
+            package_cache_path=str(cache),
+        )
+    except typst.TypstError as error:
+        raise TypesetError(
+            "COMPILE_FAILED", f"typst compilation failed: {error}"
+        ) from error
+    return {
+        "output": str(output),
+        "bytes": output.stat().st_size,
+        "ms": round((time.perf_counter() - started) * 1000),
+    }
+
+
+def typeset_markdown(path: Path) -> dict:
+    """Validate, convert, and compile one Markdown document."""
+    report = validate_markdown(path)
+    if not report["ok"]:
+        raise TypesetError(
+            "VALIDATION_FAILED",
+            f"{report['errorCount']} error finding(s); run validate_document for details",
+            details={"validation": report},
+        )
+    text = path.read_text(encoding="utf-8")
+    source = markdown_to_typst(text, report["frontmatter"])
+    typ_path = path.with_name(path.stem + ".build.typ")
+    typ_path.write_text(source, encoding="utf-8")
+    pdf_path = path.with_name(path.stem + ".build.pdf")
+    receipt = compile_pdf(typ_path, pdf_path)
+    pages = len(PdfReader(str(pdf_path)).pages)
+    receipt.update(
+        {
+            "markdown": str(path),
+            "typstSource": str(typ_path),
+            "pages": pages,
+            "advisoryCount": report["advisoryCount"],
+        }
+    )
+    return receipt

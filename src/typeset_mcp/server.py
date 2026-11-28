@@ -1,0 +1,135 @@
+"""MCP tool registration. Tools return compact JSON text."""
+
+from __future__ import annotations
+
+from functools import wraps
+from pathlib import Path
+
+from mcp.server import MCPServer
+from mcp.types import ToolAnnotations
+
+from . import __version__
+from .audit import audit_pdf, inspect_pdf
+from .engine import typeset_markdown
+from .errors import TypesetError
+from .guides import list_guides as _list_guides, read_guide as _read_guide
+from .jsonio import json_text
+from .mdlint import validate_markdown
+from .publish import publish
+from .workspace import resolve
+
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+WRITES = ToolAnnotations(read_only_hint=False, open_world_hint=False)
+
+mcp = MCPServer(
+    name="typeset-mcp",
+    title="Typeset MCP",
+    version=__version__,
+    description="Typeset Markdown documents to PDF with the Typst engine: validate, build, audit, publish.",
+    instructions=(
+        "Turn one Markdown file into a final PDF. Order: validate_document, "
+        "typeset_document, audit_document, publish_document. Fix error "
+        "findings; treat advisory findings as judgment calls. Read guide "
+        "'workflow' before first use and 'authoring' before writing."
+    ),
+)
+
+
+def _tool(function):
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        try:
+            return json_text({"ok": True, **function(*args, **kwargs)})
+        except TypesetError as error:
+            payload = {"ok": False, "error": {"code": error.code, "message": error.message}}
+            if error.details:
+                payload["error"]["details"] = error.details
+            return json_text(payload)
+
+    return wrapped
+
+
+@mcp.tool(title="Validate a Markdown document", annotations=READ_ONLY, structured_output=False)
+@_tool
+def validate_document(path: str) -> dict:
+    """Lint a Markdown document before typesetting.
+
+    Checks YAML frontmatter, heading hierarchy, code fences, table
+    columns, and local image or link targets. Fix every *error* finding;
+    treat *advisory* findings as judgment calls. Read guide 'authoring'
+    for the habits behind these checks.
+    """
+    return {"document": str(resolve(path)), **validate_markdown(resolve(path))}
+
+
+@mcp.tool(title="Typeset a Markdown document to PDF", annotations=WRITES, structured_output=False)
+@_tool
+def typeset_document(path: str) -> dict:
+    """Convert a Markdown document to PDF via the Typst engine.
+
+    Runs validation first and refuses to build while error findings
+    exist (re-run validate_document for the list). Writes the draft pair
+    <stem>.build.typ and <stem>.build.pdf beside the document; publish
+    with publish_document. Read guide 'workflow' before first use.
+    """
+    return typeset_markdown(resolve(path))
+
+
+@mcp.tool(title="Inspect a built PDF", annotations=READ_ONLY, structured_output=False)
+@_tool
+def inspect_document(path: str) -> dict:
+    """Report pages, fonts, metadata, and a bounded text sample of a PDF."""
+    return inspect_pdf(resolve(path))
+
+
+@mcp.tool(title="Audit a built PDF", annotations=READ_ONLY, structured_output=False)
+@_tool
+def audit_document(path: str) -> dict:
+    """Audit a built PDF for typography defects.
+
+    Findings come from the rendered output: unembedded fonts (error),
+    missing text layer (error), text near page edges, orphan headings,
+    and blank pages (advisories). Fix errors; weigh advisories against
+    what the reader feels. Geometry estimates are approximate by design.
+    """
+    return audit_pdf(resolve(path))
+
+
+@mcp.tool(title="Publish a built PDF", annotations=WRITES, structured_output=False)
+@_tool
+def publish_document(
+    path: str,
+    output: str,
+    replace: bool = False,
+    expected_fingerprint: str | None = None,
+    remove_source: bool = False,
+) -> dict:
+    """Copy a built draft PDF to its final destination.
+
+    The sha256 fingerprint makes the copy explicit: pass the receipt's
+    fingerprint to fail loudly if the draft changed. replace overwrites
+    a differing target; remove_source deletes the draft pair so one
+    final file remains.
+    """
+    source = resolve(path)
+    return publish(
+        source,
+        resolve(output),
+        replace=replace,
+        expected_fingerprint=expected_fingerprint,
+        remove_source=remove_source,
+    )
+
+
+@mcp.tool(title="List bundled guides", annotations=READ_ONLY, structured_output=False)
+@_tool
+def list_guides() -> dict:
+    """List the methodology guides. Read 'workflow' before first use."""
+    return {"guides": _list_guides()}
+
+
+@mcp.tool(title="Read one bundled guide", annotations=READ_ONLY, structured_output=False)
+@_tool
+def read_guide(name: str) -> dict:
+    """Read one bundled guide by name (from list_guides)."""
+    return {"name": name, "content": _read_guide(name)}
