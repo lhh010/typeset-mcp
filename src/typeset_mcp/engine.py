@@ -83,7 +83,7 @@ def typeset_markdown(path: Path) -> dict:
             details={"validation": report},
         )
     text = path.read_text(encoding="utf-8")
-    source = markdown_to_typst(text, report["frontmatter"])
+    source = markdown_to_typst(text, report["frontmatter"], base_dir=path.parent)
     typ_path = path.with_name(path.stem + ".build.typ")
     typ_path.write_text(source, encoding="utf-8")
     pdf_path = path.with_name(path.stem + ".build.pdf")

@@ -10,6 +10,8 @@ and the published file stay separate until you publish deliberately.
    `numbering` (default true).
 2. `validate_document` — fix every **error** finding. **Advisory**
    findings are judgment calls: read, decide, move on.
+   `measure_document` adds write-time estimates (table/code/image widths,
+   rough page count) when you are planning a dense document.
 3. `typeset_document` — validates again, then builds
    `<stem>.build.typ` and `<stem>.build.pdf` beside the document. The
    generated Typst source is readable; inspect it when a compile fails.

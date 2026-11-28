@@ -14,6 +14,7 @@ from .engine import typeset_markdown
 from .errors import TypesetError
 from .guides import list_guides as _list_guides, read_guide as _read_guide
 from .jsonio import json_text
+from .measure import measure_document as _measure_document
 from .mdlint import validate_markdown
 from .publish import publish
 from .workspace import resolve
@@ -28,9 +29,10 @@ mcp = MCPServer(
     description="Typeset Markdown documents to PDF with the Typst engine: validate, build, audit, publish.",
     instructions=(
         "Turn one Markdown file into a final PDF. Order: validate_document, "
-        "typeset_document, audit_document, publish_document. Fix error "
-        "findings; treat advisory findings as judgment calls. Read guide "
-        "'workflow' before first use and 'authoring' before writing."
+        "typeset_document, audit_document, publish_document; measure_document "
+        "estimates layout risks before compiling. Fix error findings; treat "
+        "advisory findings as judgment calls. Read guide 'workflow' before "
+        "first use and 'authoring' before writing."
     ),
 )
 
@@ -73,6 +75,19 @@ def typeset_document(path: str) -> dict:
     with publish_document. Read guide 'workflow' before first use.
     """
     return typeset_markdown(resolve(path))
+
+
+@mcp.tool(title="Measure a Markdown document", annotations=READ_ONLY, structured_output=False)
+@_tool
+def measure_document(path: str) -> dict:
+    """Estimate layout risks before compiling.
+
+    Returns table widths, code line widths, image sizes, and a rough page
+    count, each compared against the text area (textWidthPt). Run it when
+    planning a long or dense document; risks name TABLE_TOO_WIDE,
+    CODE_LINE_TOO_LONG, and IMAGE_TOO_WIDE with line numbers.
+    """
+    return _measure_document(resolve(path))
 
 
 @mcp.tool(title="Inspect a built PDF", annotations=READ_ONLY, structured_output=False)

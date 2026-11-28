@@ -1,27 +1,55 @@
-<!-- description: Markdown habits that typeset well: headings, tables, code, CJK. -->
+<!-- description: Markdown habits that typeset well: headings, tables, code, images, mermaid, CJK. -->
 # Authoring for typesetting
 
-These are the habits behind `validate_document` and `audit_document`.
+These are the habits behind `validate_document`, `measure_document`, and
+`audit_document`.
 
 ## Structure
 
 - One `#` heading per document; it becomes the title. No `#` is legal
   (frontmatter `title` or the filename is used), but a real title reads
   better.
-- Never skip heading levels; jump from `##` to `####` breaks the outline.
+- Never skip heading levels; jumping from `##` to `####` breaks the outline.
 - Section titles stay distinct; duplicates confuse navigation.
 
 ## Tables
 
 - Every body row must match the header's column count.
-- A4 portrait with 2.2 cm margins is comfortable at 4-5 columns; more
-  columns force tiny type.
+- A4 portrait with 2.2 cm margins fits roughly 470pt of table; that is
+  comfortable at 4-5 columns. `measure_document` estimates each table's
+  width (`estWidthPt`) before you compile.
 
 ## Code
 
 - Close every fence; an unclosed fence swallows the rest of the file.
 - Keep code lines under ~90 characters. Code blocks do not wrap; long
   lines overflow the block and trip `TEXT_OVERFLOW_RISK`.
+
+## Images
+
+- Reference images by path relative to the Markdown file;
+  `validate_document` checks they exist before anything is built.
+- Supported formats: png, jpg, gif, webp, svg.
+- Images wider than the text area at natural size are auto-constrained
+  to the text width (`OVERSIZED_IMAGE` advises shipping a pre-scaled
+  file for crisp print).
+
+## Diagrams (mermaid)
+
+- Fence a mermaid diagram with ```mermaid. It renders at Typst-compile
+  time through the mmdr package: no browser, no extra binary.
+- The first diagram compile downloads mmdr into the package cache; later
+  compiles are offline.
+- Keep diagrams modest (a dozen nodes); huge graphs shrink to fit and
+  lose detail.
+
+## Themes
+
+- `theme: minimal` (default): running text, numbered pages.
+- `theme: report`: centered cover (title, subtitle, author, date from
+  frontmatter) plus a generated table of contents; the body starts on
+  page 3. A report needs a title (frontmatter `title` or one `#`
+  heading) — validation enforces this.
 
 ## CJK
 
@@ -30,9 +58,7 @@ These are the habits behind `validate_document` and `audit_document`.
 - Punctuation is kept off line starts automatically; no workaround
   needed.
 
-## Math and images
+## Math
 
-- Inline math `$...$`, block math `$$...$$`. First math compile
+- Inline math `$...$`, block math `$$...$$`. The first math compile
   downloads the mitex package (network) and caches it.
-- Image paths are relative to the Markdown file; `validate_document`
-  checks they exist before anything is built.

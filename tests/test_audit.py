@@ -1,21 +1,29 @@
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 from typeset_mcp.audit import audit_pdf, inspect_pdf
-from typeset_mcp.engine import set_cache_dir, typeset_markdown
+from typeset_mcp.engine import compile_pdf, set_cache_dir, typeset_markdown
 
 FIXTURES = Path(__file__).parent / "fixtures"
 REPO = Path(__file__).resolve().parents[1]
+SCRATCH = REPO / ".tmp"
+
+
+@contextmanager
+def scratch() -> Iterator[Path]:
+    SCRATCH.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SCRATCH) as name:
+        yield Path(name)
 
 
 class AuditTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         set_cache_dir(REPO / ".typst" / "cache")
-        scratch_root = REPO / ".tmp"
-        scratch_root.mkdir(exist_ok=True)
-        holder = tempfile.TemporaryDirectory(dir=scratch_root)
+        holder = tempfile.TemporaryDirectory(dir=SCRATCH)
         cls.addClassCleanup(holder.cleanup)
         cls.directory = holder.name
         markdown = Path(cls.directory) / "doc.md"
@@ -41,6 +49,55 @@ class AuditTest(unittest.TestCase):
         self.assertGreaterEqual(info["pages"], 1)
         self.assertIn("排版验收", info["sampleText"])
         self.assertTrue(info["fonts"])
+
+
+GRAY_ON_WHITE = (
+    '#set page(paper: "a4", margin: 2cm)\n'
+    '#set text(lang: "zh", size: 12pt, font: ("Times New Roman", "Microsoft YaHei"))\n'
+    '#text(fill: rgb("#888888"))[灰色文字样本，用于验证对比度检测规则是否生效。]\n'
+)
+
+
+def _dark_source(text_fill: str) -> str:
+    return (
+        '#set page(paper: "a4", margin: 2cm, fill: rgb("#222222"))\n'
+        '#set text(lang: "zh", size: 12pt, font: ("Times New Roman", "Microsoft YaHei"))\n'
+        f'#text(fill: rgb("{text_fill}"))[深色页面上的文字样本，用于验证背景色参与对比度计算。]\n'
+    )
+
+
+OVERFLOW_SOURCE = (
+    '#set page(paper: "a4", margin: 2cm)\n'
+    '#set text(lang: "zh", size: 10.5pt, font: ("Times New Roman", "Microsoft YaHei"))\n'
+    "```\n" + "z" * 200 + "\n```\n"
+)
+
+
+class ContrastAndGeometryTest(unittest.TestCase):
+    def setUp(self):
+        set_cache_dir(REPO / ".typst" / "cache")
+
+    def _audit_source(self, source: str, name: str) -> dict:
+        with scratch() as tmp:
+            typ = tmp / name
+            typ.write_text(source, encoding="utf-8")
+            pdf = tmp / "out.pdf"
+            compile_pdf(typ, pdf)
+            return audit_pdf(pdf)
+
+    def test_low_contrast_on_white(self):
+        report = self._audit_source(GRAY_ON_WHITE, "gray.typ")
+        self.assertIn("LOW_CONTRAST", report["counts"], report["counts"])
+
+    def test_background_color_participates(self):
+        readable = self._audit_source(_dark_source("#999999"), "dark999.typ")
+        self.assertNotIn("LOW_CONTRAST", readable["counts"], readable["counts"])
+        unreadable = self._audit_source(_dark_source("#777777"), "dark777.typ")
+        self.assertIn("LOW_CONTRAST", unreadable["counts"], unreadable["counts"])
+
+    def test_long_raw_line_flags_overflow(self):
+        report = self._audit_source(OVERFLOW_SOURCE, "overflow.typ")
+        self.assertIn("TEXT_OVERFLOW_RISK", report["counts"], report["counts"])
 
 
 if __name__ == "__main__":

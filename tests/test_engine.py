@@ -5,6 +5,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from pngutil import make_png
+
 from typeset_mcp.engine import compile_pdf, set_cache_dir, typeset_markdown
 from typeset_mcp.errors import TypesetError
 from typeset_mcp.mdconvert import markdown_to_typst
@@ -68,6 +70,31 @@ class EngineTest(unittest.TestCase):
                 typeset_markdown(markdown)
             self.assertEqual(context.exception.code, "VALIDATION_FAILED")
             self.assertIn("validation", context.exception.details)
+
+    def test_mermaid_diagram_compiles(self):
+        with scratch() as tmp:
+            markdown = tmp / "diagram.md"
+            markdown.write_text(
+                "# 流程\n\n```mermaid\ngraph TD\n  A[开始] --> B[结束]\n```\n",
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            self.assertTrue(Path(receipt["output"]).is_file())
+            source = Path(receipt["typstSource"]).read_text(encoding="utf-8")
+            self.assertIn("#mermaid(", source)
+
+    def test_wide_image_gets_width_constraint(self):
+        with scratch() as tmp:
+            (tmp / "wide.png").write_bytes(make_png(1000, 40))
+            markdown = tmp / "img.md"
+            markdown.write_text(
+                "# 宽图\n\n![wide](wide.png)\n",
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            source = Path(receipt["typstSource"]).read_text(encoding="utf-8")
+            self.assertIn("width: 100%", source)
+            self.assertTrue(Path(receipt["output"]).is_file())
 
     def test_markdown_to_typst_prepends_title(self):
         source = markdown_to_typst("正文\n", {"title": "补充标题"})

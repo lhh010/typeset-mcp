@@ -11,6 +11,7 @@ rule cannot flood the loop (audit-calibration lesson).
 
 from __future__ import annotations
 
+import datetime
 import re
 from collections import Counter
 from dataclasses import asdict, dataclass
@@ -19,22 +20,24 @@ from pathlib import Path
 import yaml
 
 from .errors import TypesetError
+from .imageinfo import SUPPORTED_FORMATS, probe_image
+from .layout import TEXT_WIDTH_PT
 
 KNOWN_FRONTMATTER: dict[str, str] = {
     "title": "str",
     "subtitle": "str",
     "author": "str|list",
-    "date": "str",
+    "date": "str|date",
     "lang": "str",
     "theme": "str",
     "numbering": "bool",
     "keywords": "list",
 }
-KNOWN_THEMES = ("minimal",)
+KNOWN_THEMES = ("minimal", "report")
 
 FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
-FENCE_RE = re.compile(r"^(```+|~~~+)")
+FENCE_RE = re.compile(r"^(```+|~~~+)[ \t]*(\S*)")
 IMAGE_RE = re.compile(r"!\[[^\]]*\]\(\s*([^)\s]+)(?:\s[^)]*)?\)")
 LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(\s*([^)\s]+)(?:\s[^)]*)?\)")
 TABLE_ROW_RE = re.compile(r"^\s*\|(.*)\|\s*$")
@@ -67,6 +70,20 @@ def validate_markdown(path: Path) -> dict:
     frontmatter, body, base = _split_frontmatter(text, findings)
     _check_frontmatter(frontmatter, findings)
     stats = _check_structure(body, base, path.parent, findings)
+    if (
+        frontmatter.get("theme") == "report"
+        and not stats.get("h1")
+        and not frontmatter.get("title")
+    ):
+        findings.append(
+            Finding(
+                "REPORT_NEEDS_TITLE",
+                "error",
+                1,
+                "theme 'report' needs a title for the cover (frontmatter 'title' or a level-1 heading)",
+                "",
+            )
+        )
 
     errors = [f for f in findings if f.level == "error"]
     counts: Counter[str] = Counter(f.code for f in findings)
@@ -139,6 +156,7 @@ def _check_frontmatter(frontmatter: dict, findings: list[Finding]) -> None:
         checks = {
             "str": lambda v: isinstance(v, str) and v != "",
             "str|list": lambda v: isinstance(v, (str, list)),
+            "str|date": lambda v: isinstance(v, (str, datetime.date, datetime.datetime)),
             "bool": lambda v: isinstance(v, bool),
             "list": lambda v: isinstance(v, list),
         }
@@ -183,6 +201,8 @@ def _check_structure(
     lines = body.splitlines()
     fence = ""
     fence_line = 0
+    fence_info = ""
+    mermaid_blocks = 0
     prev_level = 0
     h1_count = 0
     heading_lines: dict[str, int] = {}
@@ -217,8 +237,10 @@ def _check_structure(
         fence_match = FENCE_RE.match(line)
         if fence_match:
             fence = fence_match.group(1)[:3]
+            fence_info = (fence_match.group(2) or "").lower()
             fence_line = lineno
-            code_blocks += 0
+            if fence_info == "mermaid":
+                mermaid_blocks += 1
             in_table = False
             continue
 
@@ -280,7 +302,10 @@ def _check_structure(
         for image_match in IMAGE_RE.finditer(line):
             images += 1
             target = image_match.group(1)
-            if not _is_remote(target) and not (doc_dir / target).is_file():
+            if _is_remote(target):
+                continue
+            candidate = doc_dir / target
+            if not candidate.is_file():
                 findings.append(
                     Finding(
                         "MISSING_IMAGE",
@@ -288,6 +313,30 @@ def _check_structure(
                         lineno,
                         f"image '{target}' does not exist next to the document",
                         "Fix the path or add the file.",
+                    )
+                )
+                continue
+            suffix = candidate.suffix.lower().lstrip(".")
+            if suffix not in SUPPORTED_FORMATS:
+                findings.append(
+                    Finding(
+                        "UNSUPPORTED_IMAGE_FORMAT",
+                        "error",
+                        lineno,
+                        f"image '{target}' uses unsupported format '.{suffix}'",
+                        "Typst reads png, jpg, gif, webp, and svg.",
+                    )
+                )
+                continue
+            info = probe_image(candidate)
+            if info["width"] and info["width"] * 72.0 / 96.0 > TEXT_WIDTH_PT:
+                findings.append(
+                    Finding(
+                        "OVERSIZED_IMAGE",
+                        "advisory",
+                        lineno,
+                        f"image '{target}' is wider than the text area at natural size",
+                        "The engine constrains it to the text width; ship a pre-scaled file for best quality.",
                     )
                 )
         for link_match in LINK_RE.finditer(line):
@@ -340,9 +389,11 @@ def _check_structure(
         "lines": len(lines),
         "codeBlocks": code_blocks,
         "codeLines": code_lines,
+        "mermaidBlocks": mermaid_blocks,
         "tables": tables,
         "images": images,
         "headings": len(heading_lines),
+        "h1": h1_count,
         "wordsLatin": words_latin,
         "charsCjk": chars_cjk,
     }
