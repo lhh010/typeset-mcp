@@ -8,6 +8,7 @@ final file.
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -17,7 +18,7 @@ from pypdf import PdfReader
 
 from .errors import TypesetError
 from .imagefetch import localize_images
-from .mdconvert import markdown_to_typst
+from .mdconvert import markdown_to_typst, relocate_image_paths
 from .mdlint import validate_markdown
 
 _cache_dir: Path | None = None
@@ -48,6 +49,7 @@ def compile_pdf(
     *,
     font_paths: list[str] | None = None,
     package_cache_path: Path | None = None,
+    root: Path | None = None,
 ) -> dict:
     """Compile one .typ file; returns a receipt or raises COMPILE_FAILED."""
     cache = Path(package_cache_path) if package_cache_path else cache_dir()
@@ -58,7 +60,7 @@ def compile_pdf(
         typst.compile(
             str(source),
             output=str(output),
-            root=str(source.parent),
+            root=str(root if root is not None else source.parent),
             font_paths=default_font_paths() if font_paths is None else font_paths,
             package_path=None,
             package_cache_path=str(cache),
@@ -74,6 +76,25 @@ def compile_pdf(
     }
 
 
+def _artifact_paths(path: Path, settings: dict) -> tuple[Path, Path, str]:
+    """Draft pair locations; buildDir moves them into a subdirectory."""
+    build_dir = settings.get("buildDir")
+    if isinstance(build_dir, str) and build_dir:
+        directory = path.parent / build_dir
+        directory.mkdir(parents=True, exist_ok=True)
+        prefix = os.path.relpath(path.parent, directory).replace(os.sep, "/")
+        return (
+            directory / (path.stem + ".build.typ"),
+            directory / (path.stem + ".build.pdf"),
+            "" if prefix == "." else prefix,
+        )
+    return (
+        path.with_name(path.stem + ".build.typ"),
+        path.with_name(path.stem + ".build.pdf"),
+        "",
+    )
+
+
 def typeset_markdown(path: Path) -> dict:
     """Validate, convert, and compile one Markdown document."""
     report = validate_markdown(path)
@@ -83,13 +104,20 @@ def typeset_markdown(path: Path) -> dict:
             f"{report['errorCount']} error finding(s); run validate_document for details",
             details={"validation": report},
         )
+    frontmatter = {
+        key: value
+        for key, value in report["frontmatter"].items()
+        if value is not None
+    }
+    settings = {**report.get("config", {}), **frontmatter}
     text = path.read_text(encoding="utf-8")
     text, localized = localize_images(text, path.parent)
-    source = markdown_to_typst(text, report["frontmatter"], base_dir=path.parent)
-    typ_path = path.with_name(path.stem + ".build.typ")
+    source = markdown_to_typst(text, settings, base_dir=path.parent)
+    typ_path, pdf_path, prefix = _artifact_paths(path, settings)
+    if prefix:
+        source = relocate_image_paths(source, prefix)
     typ_path.write_text(source, encoding="utf-8")
-    pdf_path = path.with_name(path.stem + ".build.pdf")
-    receipt = compile_pdf(typ_path, pdf_path)
+    receipt = compile_pdf(typ_path, pdf_path, root=path.parent)
     pages = len(PdfReader(str(pdf_path)).pages)
     receipt.update(
         {
@@ -99,6 +127,8 @@ def typeset_markdown(path: Path) -> dict:
             "advisoryCount": report["advisoryCount"],
         }
     )
+    if report.get("projectConfig"):
+        receipt["projectConfig"] = report["projectConfig"]
     if localized:
         receipt["localizedImages"] = localized
     return receipt

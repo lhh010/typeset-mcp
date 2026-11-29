@@ -4,7 +4,7 @@ Markdown → PDF 排版 MCP。方法论参考 [oh-my-ppt-skill](https://gitee.co
 
 ## 状态
 
-Phase 3 完成：**9 个工具 + 三主题（minimal/report/beamer）+ 视觉复核 + 表格几何实测 + 外链图片本地化（含出口沙箱）+ PDF 元数据，45 项测试全绿**（含 stdio 真实 MCP 客户端往返，含内联图片返回）。
+Phase 4 完成：**9 个工具 + 三主题 + 视觉复核 + 外链图片本地化（含出口沙箱）+ PDF 元数据 + 样式表注入 + 项目级配置（typeset.yaml）+ 可配草稿目录 + 内链/表格跨页审计，54 项测试全绿**（含 stdio 真实 MCP 客户端往返，含内联图片返回）。
 
 ```
 uv sync
@@ -17,9 +17,9 @@ uv run python -X utf8 -m unittest discover -s tests -v
 |---|---|
 | `validate_document` | frontmatter schema + Markdown 结构 lint（错误/建议分级，按码聚合防刷屏）；图片格式与超宽检查 |
 | `measure_document` | 写前估算：表格列宽 / 代码行宽 / 图片宽度 vs 版心，粗略页数 |
-| `typeset_document` | 校验前置的草稿构建；mermaid 经 mmdr 编译期渲染；超宽图片自动约束；**外链图片自动本地化到 `.typeset-assets/`**（失败则回退 Typst 自行抓取）；frontmatter title/author/keywords 写入 **PDF 元数据** |
+| `typeset_document` | 校验前置的草稿构建；mermaid 经 mmdr 编译期渲染；超宽图片自动约束；**外链图片自动本地化到 `.typeset-assets/`**（失败则回退 Typst 自行抓取）；frontmatter title/author/keywords 写入 **PDF 元数据**；支持 `stylesheet` 内联、`buildDir` 草稿目录、typeset.yaml 项目默认值 |
 | `inspect_document` | PDF 结构报告：页数、字体、元数据、文本抽样 |
-| `audit_document` | 内容流级排版审计：字体未嵌入（错误）、无文本层（错误）、对比度（WCAG AA）、文字超边距、孤行标题、空白页（建议）；**表格几何实测**（行列数、行距、右边界 → TABLE_BEYOND_TEXT_AREA） |
+| `audit_document` | 内容流级排版审计：字体未嵌入（错误）、无文本层（错误）、**内链断裂（错误）**、对比度（WCAG AA）、文字超边距、孤行标题、空白页、**表格跨页**、底部小字（建议）；**表格几何实测**（行列数、行距、右边界 → TABLE_BEYOND_TEXT_AREA） |
 | `render_pages` | **页级 PNG 渲染**（pypdfium2）：前 3 页内联返回，全部文件落 `<stem>.pages/`；供视觉复核 |
 | `publish_document` | 显式发布：sha256 指纹、replace、remove_source 清草稿 |
 | `list_guides` / `read_guide` | 渐进式方法论文档（workflow / authoring） |
@@ -30,7 +30,9 @@ uv run python -X utf8 -m unittest discover -s tests -v
 - `report`：居中封面 + 自动目录页，正文从第 3 页开始；H1 与封面标题同名时自动去重。
 - `beamer`：**16:9 幻灯片**，正文 18pt、标题 30/26pt 加粗，每个 `##` 开启新页（弱分页，不产生空页），封面即标题页。
 
-frontmatter 键：`title` `subtitle` `author` `date`（str 或 ISO 日期）`lang` `theme` `numbering` `keywords`；title/author/keywords 流入 PDF 元数据。
+frontmatter 键：`title` `subtitle` `author` `date`（str 或 ISO 日期）`lang` `theme` `numbering` `keywords` `stylesheet`（str 或列表，.typ 相对路径）`buildDir`（相对子目录，草稿对落此目录、图片引用自动重定位）；title/author/keywords 流入 PDF 元数据。
+
+项目级默认值：文档目录向上查找 `typeset.yaml`（键同 frontmatter，frontmatter 优先），适合多文档共享主题/作者/样式表。
 
 ## 接入
 
@@ -70,7 +72,7 @@ args = ["-m", "typeset_mcp"]
 ## 实测数据
 
 - 冷编译（含包下载 + 字体扫描）：3.5 s；热编译：**~420 ms**
-- 45 项测试 15 s（fixtures 无数学公式 → 离线可跑；mermaid/math 首次需联网下载包并缓存）
+- 54 项测试 19 s（fixtures 无数学公式 → 离线可跑；mermaid/math 首次需联网下载包并缓存）
 - 对比度/坐标/表格几何审计均基于 PDF 内容流，与渲染同源
 
 ## 设计要点（为什么这样做）
@@ -104,9 +106,9 @@ args = ["-m", "typeset_mcp"]
 6. typst-py PNG 输出仅支持单页文档 → 渲染用 pypdfium2。
 7. md2typst 见到 frontmatter title 就自动调 `#doc-make-title()` 渲染自己的标题块（beamer 下会独占一页）→ 统一由主题渲染标题，正则移除其调用。
 
-## 下一步（Phase 4 候选）
+## 下一步（Phase 5 候选）
 
-- 自定义样式表注入（frontmatter `stylesheet`）
-- 脚注/引用类审计规则；表格行高分页检测
-- 草稿工作区（build 目录可配）与多文档项目支持
 - Claude Code / DSH 实战接入与反馈驱动迭代
+- 幻灯片进阶（分栏版式、页脚、主题色参数化）
+- 审计规则继续校准：行内代码换行、图表标题位置
+- 多文档聚合构建（一本书/多章节）

@@ -64,6 +64,19 @@ These are the habits behind `validate_document`, `measure_document`, and
 - frontmatter `title`, `author`, and `keywords` are written into the
   PDF metadata (visible in readers and search).
 
+## Custom styles, build directory, project config
+
+- `stylesheet: my-style.typ` (or a list) inlines your Typst rules after
+  the theme, overriding fonts, sizes, and colors for the whole document.
+  Paths are relative to the Markdown file and must end in `.typ`;
+  validation fails early when the file is missing.
+- `buildDir: build` moves the draft pair `<stem>.build.typ/pdf` into
+  that subdirectory; image references are rewritten automatically, so
+  assets stay where they are.
+- A `typeset.yaml` in the document's directory or any ancestor up to the
+  workspace root supplies defaults for every key above; frontmatter still
+  wins. One file can theme a whole document tree.
+
 ## CJK
 
 - Do not insert manual spaces between Chinese and Latin; the engine

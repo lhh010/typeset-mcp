@@ -79,7 +79,7 @@ def _dark_source(text_fill: str) -> str:
 WIDE_TABLE_SOURCE = (
     '#set page(paper: "a4", margin: 2.2cm)\n'
     '#set text(lang: "zh", size: 10.5pt, font: ("Times New Roman", "Microsoft YaHei"))\n'
-    '#table(columns: 3, [a], [b], [c], [1], [2], ["' + "z" * 200 + '"])\n'
+    '#table(columns: 3, [a], [b], [c], [1], [2], ["' + "z" * 200 + '"], [3], [4], [ok])\n'
 )
 
 OVERFLOW_SOURCE = (
@@ -115,6 +115,28 @@ class ContrastAndGeometryTest(unittest.TestCase):
         report = self._audit_source(WIDE_TABLE_SOURCE, "widetable.typ")
         self.assertIn("TABLE_BEYOND_TEXT_AREA", report["counts"], report["counts"])
         self.assertTrue(report["metrics"]["tableGeometry"])
+
+    def test_table_split_across_pages_is_flagged(self):
+        rows = ", ".join(f"[row {index}], [value {index}]" for index in range(60))
+        source = (
+            '#set page(paper: "a4", margin: 2.2cm)\n'
+            '#set text(lang: "zh", size: 10.5pt, font: ("Times New Roman", "Microsoft YaHei"))\n'
+            f"#table(columns: 2, [name], [value], {rows})\n"
+        )
+        report = self._audit_source(source, "split.typ")
+        self.assertIn("TABLE_SPLIT_ACROSS_PAGES", report["counts"], report["counts"])
+
+    def test_internal_links_are_counted(self):
+        with scratch() as tmp:
+            markdown = tmp / "report.md"
+            markdown.write_text(
+                (FIXTURES / "report.md").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            report = audit_pdf(Path(receipt["output"]))
+            self.assertGreaterEqual(report["metrics"]["linksInternal"], 1)
+            self.assertNotIn("BROKEN_LINK", report["counts"])
 
     def test_long_raw_line_flags_overflow(self):
         report = self._audit_source(OVERFLOW_SOURCE, "overflow.typ")

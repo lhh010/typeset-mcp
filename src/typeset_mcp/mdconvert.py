@@ -101,6 +101,41 @@ def _cover_block(title, subtitle, author, date, sizes=(26, 14, 12)) -> str:
     return "\n".join(lines)
 
 
+def _inline_stylesheets(settings: dict, base_dir: Path) -> str:
+    """Inline custom .typ stylesheets after the theme, before content."""
+    entries = settings.get("stylesheet")
+    if isinstance(entries, str):
+        entries = [entries]
+    if not entries:
+        return ""
+    blocks: list[str] = []
+    for entry in entries:
+        path = Path(base_dir) / entry
+        try:
+            content = path.read_text(encoding="utf-8")
+        except OSError as error:
+            raise TypesetError(
+                "STYLESHEET_NOT_FOUND",
+                f"stylesheet '{entry}' cannot be read: {error}",
+            ) from error
+        blocks.append(f"// ---- stylesheet: {entry} ----\n{content.strip()}\n")
+    return "\n".join(blocks)
+
+
+def relocate_image_paths(source: str, prefix: str) -> str:
+    """Rewrite #image() paths for a .typ file moved into a build directory."""
+    if not prefix:
+        return source
+
+    def replace(match) -> str:
+        path = match.group(1)
+        if re.match(r"^(https?://|data:|/)", path, re.IGNORECASE):
+            return match.group(0)
+        return f'#image("{prefix}/{path}"'
+
+    return re.sub(r'#image\("([^"]+)"', replace, source)
+
+
 def _constrain_images(body: str, base_dir: Path) -> str:
     """Wider-than-text-area images gain width: 100% so they fit."""
 
@@ -157,6 +192,8 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     front = build_preamble(lang, numbering, theme)
     if resolved:
         front += _document_block(settings, resolved)
+    if base_dir is not None:
+        front += _inline_stylesheets(settings, Path(base_dir))
 
     if theme == "report":
         cover = ""

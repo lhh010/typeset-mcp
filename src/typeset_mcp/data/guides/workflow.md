@@ -30,6 +30,11 @@ downloaded into `.typeset-assets/` once, and the reference is rewritten,
 so later builds are offline. Failed downloads fall back to letting Typst
 fetch the URL at compile time.
 
+Shared defaults for a document tree live in `typeset.yaml` (theme,
+author, stylesheet, buildDir, ...), discovered upward from each document;
+frontmatter overrides it. Read guide 'authoring' for the per-document
+keys.
+
 ## Calibration
 
 - An advisory is a risk signal, not a failure. Chasing every advisory

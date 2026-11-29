@@ -27,6 +27,10 @@ BACKGROUND_AREA_FRACTION = 0.55
 CONTRAST_BODY = 4.5  # WCAG AA for normal text
 CONTRAST_LARGE = 3.0  # WCAG AA for large text (>= 18pt)
 LARGE_TEXT_PT = 18.0
+FOOTNOTE_ZONE = 0.85  # bottom page fraction where small text is footnote-like
+FOOTNOTE_MIN_PT = 6.5
+SPLIT_BOTTOM = 0.88  # table ending below this fraction risks a page split
+SPLIT_TOP = 0.15  # table starting above this fraction on the next page
 MIN_RUN_CHARS = 4  # shorter runs are often decorations or labels
 STANDARD_14 = {
     "Times-Roman", "Times-Bold", "Times-Italic", "Times-BoldItalic",
@@ -263,12 +267,19 @@ def _page_walk(page) -> dict:
     }
 
 
+COLUMN_MIN_SEP = 28.0  # x distance that separates table cells within a row
+CLUSTER_TOLERANCE = 4.0  # x positions within this distance share a column
+MIN_COLUMN_HITS = 3  # start positions recurring in this many rows form a column
+
+
 def _detect_tables(runs: list[dict]) -> list[dict]:
     """Heuristic table geometry from text runs.
 
-    Rows are runs sharing a baseline; columns are horizontal gaps wider
-    than 8pt. Consecutive multi-segment rows form one table. The result
-    feeds TABLE_BEYOND_TEXT_AREA and the tableGeometry metrics.
+    Rows are runs sharing a baseline. Cell starts inside a row split at
+    COLUMN_MIN_SEP gaps; start positions recurring across MIN_COLUMN_HITS
+    rows form columns. Consecutive rows hitting two or more columns form
+    one table. Headings (number and title sit close), styled paragraphs,
+    and code lines (token starts vary) stay outside by construction.
     """
     if not runs:
         return []
@@ -288,59 +299,144 @@ def _detect_tables(runs: list[dict]) -> list[dict]:
     if current:
         rows.append(current)
 
-    table_rows: list[dict] = []
+    candidate_starts: list[list[float]] = []
+    candidate_rows: list[list[dict]] = []
     for row in rows:
+        if len(row) < 2:
+            continue
         row = sorted(row, key=lambda run: run["x"])
-        segments = 1
-        for previous, run in zip(row, row[1:]):
-            gap = run["x"] - (
-                previous["x"] + _estimated_width(previous["text"], previous["size"])
-            )
-            if gap > 8.0:
-                segments += 1
-        right = max(
-            run["x"] + _estimated_width(run["text"], run["size"]) for run in row
-        )
-        table_rows.append(
-            {
-                "yTop": row[0]["yTop"],
-                "segments": segments,
-                "left": row[0]["x"],
-                "right": right,
-            }
-        )
+        starts = [row[0]["x"]]
+        for run in row[1:]:
+            if run["x"] - starts[-1] >= COLUMN_MIN_SEP:
+                starts.append(run["x"])
+        if len(starts) >= 2:
+            candidate_starts.append(starts)
+            candidate_rows.append(row)
+    if not candidate_starts:
+        return []
+
+    positions = sorted({round(x, 1) for starts in candidate_starts for x in starts})
+    clusters: list[list] = []  # [center, rows hitting this column]
+    for x in positions:
+        if clusters and x - clusters[-1][0] <= CLUSTER_TOLERANCE:
+            clusters[-1][0] = (clusters[-1][0] + x) / 2.0
+        else:
+            clusters.append([x, 0])
+
+    def cluster_of(x: float) -> int | None:
+        for index, cluster in enumerate(clusters):
+            if abs(x - cluster[0]) <= CLUSTER_TOLERANCE + 1.0:
+                return index
+        return None
+
+    for starts in candidate_starts:
+        for index in {cluster_of(x) for x in starts} - {None}:
+            clusters[index][1] += 1
+    column_indexes = {
+        index for index, cluster in enumerate(clusters) if cluster[1] >= MIN_COLUMN_HITS
+    }
+
+    table_rows: list[dict] = []
+    for starts, row in zip(candidate_starts, candidate_rows):
+        hits = {cluster_of(x) for x in starts} & column_indexes
+        if len(hits) >= 2:
+            table_rows.append({"row": row, "columns": len(hits), "yTop": row[0]["yTop"]})
+    if not table_rows:
+        return []
 
     blocks: list[list[dict]] = []
     block: list[dict] = []
-    for row in table_rows:
-        if row["segments"] >= 2:
-            if block and row["yTop"] - block[-1]["yTop"] > 80.0:
-                blocks.append(block)
-                block = []
-            block.append(row)
-        elif block:
+    for entry in table_rows:
+        if block and entry["yTop"] - block[-1]["yTop"] > 80.0:
             blocks.append(block)
             block = []
+        block.append(entry)
     if block:
         blocks.append(block)
 
-    tables = []
-    for rows_block in blocks:
+    tables: list[dict] = []
+    for entries in blocks:
+        flat = [run for entry in entries for run in entry["row"]]
         pitches = [
             later["yTop"] - earlier["yTop"]
-            for earlier, later in zip(rows_block, rows_block[1:])
+            for earlier, later in zip(entries, entries[1:])
         ]
         median_pitch = sorted(pitches)[len(pitches) // 2] if pitches else 0.0
         tables.append(
             {
-                "rows": len(rows_block),
-                "columns": max(row["segments"] for row in rows_block),
-                "leftPt": round(min(row["left"] for row in rows_block), 1),
-                "rightPt": round(max(row["right"] for row in rows_block), 1),
+                "rows": len(entries),
+                "columns": max(entry["columns"] for entry in entries),
+                "leftPt": round(min(run["x"] for run in flat), 1),
+                "rightPt": round(
+                    max(
+                        run["x"] + _estimated_width(run["text"], run["size"])
+                        for run in flat
+                    ),
+                    1,
+                ),
                 "rowPitchPt": round(median_pitch, 1),
+                "firstYTop": round(entries[0]["yTop"], 1),
+                "lastYTop": round(entries[-1]["yTop"], 1),
             }
         )
     return tables
+
+
+def _link_stats(reader: PdfReader, page) -> tuple[int, int, list[str]]:
+    """Count link annotations; name internal destinations that do not resolve."""
+    internal = 0
+    external = 0
+    broken: list[str] = []
+    annots = page.get("/Annots")
+    if annots is None:
+        return internal, external, broken
+    try:
+        items = annots.get_object()
+    except Exception:
+        return internal, external, broken
+    named: set[str] | None = None
+    for ref in items:
+        try:
+            annotation = ref.get_object()
+        except Exception:
+            continue
+        if str(annotation.get("/Subtype")) != "/Link":
+            continue
+        action = annotation.get("/A")
+        destination = annotation.get("/Dest")
+        if action is not None:
+            try:
+                action = action.get_object()
+            except Exception:
+                action = None
+            if action is not None:
+                kind = str(action.get("/S"))
+                if kind == "/URI":
+                    external += 1
+                    continue
+                if kind == "/GoTo":
+                    destination = action.get("/D")
+        if destination is None:
+            continue
+        if destination is not None and hasattr(destination, "get_object"):
+            try:
+                destination = destination.get_object()
+            except Exception:
+                pass
+        if not isinstance(destination, str):
+            internal += 1  # explicit destination array or resolved Destination
+            continue
+        if named is None:
+            try:
+                named = set(reader.named_destinations.keys())
+            except Exception:
+                named = set()
+        name = str(destination)
+        if name in named:
+            internal += 1
+        else:
+            broken.append(name)
+    return internal, external, broken
 
 
 def audit_pdf(path: Path) -> dict:
@@ -364,6 +460,11 @@ def audit_pdf(path: Path) -> dict:
         len(run["text"]) for walk in page_walks for run in walk["runs"]
     )
     table_geometry: list[dict] = []
+    all_page_tables: list[list[dict]] = []
+    links_internal = 0
+    links_external = 0
+    bottom_small_chars = 0
+    smallest_bottom: tuple[int, float] | None = None
 
     for name, info in sorted(fonts_by_name.items()):
         if not info["embedded"] and name not in STANDARD_14:
@@ -392,6 +493,27 @@ def audit_pdf(path: Path) -> dict:
         width, height = walk["width"], walk["height"]
         runs = walk["runs"]
         background = walk["background"] or (1.0, 1.0, 1.0)
+        internal, external, broken_names = _link_stats(reader, reader.pages[number - 1])
+        links_internal += internal
+        links_external += external
+        for name in broken_names:
+            findings.append(
+                PdfFinding(
+                    "BROKEN_LINK",
+                    "error",
+                    number,
+                    f"internal link target '{name[:40]}' does not resolve",
+                    "Renumber or fix the reference so the link lands somewhere.",
+                )
+            )
+        for run in runs:
+            if (
+                0 < run["size"] < body_size * 0.75
+                and run["yTop"] > height * FOOTNOTE_ZONE
+            ):
+                bottom_small_chars += len(run["text"])
+                if smallest_bottom is None or run["size"] < smallest_bottom[1]:
+                    smallest_bottom = (number, run["size"])
         if not runs:
             findings.append(
                 PdfFinding(
@@ -404,6 +526,7 @@ def audit_pdf(path: Path) -> dict:
             )
             continue
         page_tables = _detect_tables(runs)
+        all_page_tables.append(page_tables)
         if page_tables and len(table_geometry) < 8:
             table_geometry.append({"page": number, "tables": page_tables[:6]})
         text_area_edge = width - MARGIN_X_PT
@@ -465,6 +588,40 @@ def audit_pdf(path: Path) -> dict:
                         )
                     )
 
+    for index in range(len(all_page_tables) - 1):
+        current_tables = all_page_tables[index]
+        following_tables = all_page_tables[index + 1]
+        if not current_tables or not following_tables:
+            continue
+        last = current_tables[-1]
+        first = following_tables[0]
+        height_current = page_walks[index]["height"]
+        height_next = page_walks[index + 1]["height"]
+        if (
+            last["columns"] == first["columns"]
+            and last["lastYTop"] > height_current * SPLIT_BOTTOM
+            and first["firstYTop"] < height_next * SPLIT_TOP
+        ):
+            findings.append(
+                PdfFinding(
+                    "TABLE_SPLIT_ACROSS_PAGES",
+                    "advisory",
+                    index + 1,
+                    f"table of {last['columns']} columns continues on page {index + 2}",
+                    "Insert a page break before the table or shorten it so it fits one page.",
+                )
+            )
+    if smallest_bottom is not None and smallest_bottom[1] < FOOTNOTE_MIN_PT:
+        findings.append(
+            PdfFinding(
+                "FOOTNOTE_TOO_SMALL",
+                "advisory",
+                smallest_bottom[0],
+                f"bottom-of-page text is {smallest_bottom[1]:.1f}pt, below {FOOTNOTE_MIN_PT}pt",
+                "Raise the footnote size; readers lose sub-6.5pt text in print.",
+            )
+        )
+
     errors = [f for f in findings if f.level == "error"]
     counts: Counter[str] = Counter(f.code for f in findings)
     capped: list[PdfFinding] = []
@@ -485,6 +642,9 @@ def audit_pdf(path: Path) -> dict:
             "bodySizePt": body_size,
             "fonts": sorted(fonts_by_name.values(), key=lambda f: f["name"]),
             "tableGeometry": table_geometry,
+            "linksInternal": links_internal,
+            "linksExternal": links_external,
+            "bottomSmallChars": bottom_small_chars,
         },
     }
 

@@ -22,6 +22,7 @@ import yaml
 from .errors import TypesetError
 from .imageinfo import SUPPORTED_FORMATS, probe_image
 from .layout import TEXT_WIDTH_PT
+from .projectconfig import load_project_config
 
 KNOWN_FRONTMATTER: dict[str, str] = {
     "title": "str",
@@ -32,6 +33,8 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "theme": "str",
     "numbering": "bool",
     "keywords": "list",
+    "stylesheet": "str|list",
+    "buildDir": "str",
 }
 KNOWN_THEMES = ("minimal", "report", "beamer")
 
@@ -55,6 +58,51 @@ class Finding:
     hint: str
 
 
+def _check_path_settings(settings: dict, doc_dir: Path, findings: list[Finding]) -> None:
+    """Validate settings that name paths (stylesheet, buildDir)."""
+    stylesheet = settings.get("stylesheet")
+    entries: list[str] = []
+    if isinstance(stylesheet, str):
+        entries = [stylesheet]
+    elif isinstance(stylesheet, list):
+        entries = [entry for entry in stylesheet if isinstance(entry, str)]
+    for entry in entries:
+        target = doc_dir / entry
+        if not target.is_file():
+            findings.append(
+                Finding(
+                    "STYLESHEET_NOT_FOUND",
+                    "error",
+                    1,
+                    f"stylesheet '{entry}' does not exist next to the document",
+                    "Point stylesheet at a .typ file relative to the Markdown document.",
+                )
+            )
+        elif target.suffix.lower() != ".typ":
+            findings.append(
+                Finding(
+                    "STYLESHEET_NOT_TYP",
+                    "error",
+                    1,
+                    f"stylesheet '{entry}' must be a .typ file",
+                    "",
+                )
+            )
+    build_dir = settings.get("buildDir")
+    if isinstance(build_dir, str) and build_dir:
+        parts = Path(build_dir).parts
+        if Path(build_dir).is_absolute() or ".." in parts:
+            findings.append(
+                Finding(
+                    "BUILD_DIR_INVALID",
+                    "error",
+                    1,
+                    f"buildDir '{build_dir}' must be relative and stay under the document directory",
+                    "",
+                )
+            )
+
+
 def validate_markdown(path: Path) -> dict:
     """Lint one Markdown document; returns ok, findings, frontmatter, stats."""
     try:
@@ -69,6 +117,10 @@ def validate_markdown(path: Path) -> dict:
     findings: list[Finding] = []
     frontmatter, body, base = _split_frontmatter(text, findings)
     _check_frontmatter(frontmatter, findings)
+    config, config_path = load_project_config(path.parent)
+    _check_path_settings(frontmatter, path.parent, findings)
+    if config:
+        _check_path_settings(config, path.parent, findings)
     stats = _check_structure(body, base, path.parent, findings)
     if (
         frontmatter.get("theme") in ("report", "beamer")
@@ -100,6 +152,8 @@ def validate_markdown(path: Path) -> dict:
         "counts": dict(counts),
         "findings": [asdict(f) for f in capped],
         "frontmatter": frontmatter,
+        "config": config,
+        "projectConfig": str(config_path) if config_path else None,
         "stats": stats,
     }
 
