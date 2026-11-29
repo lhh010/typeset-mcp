@@ -47,6 +47,7 @@ class EngineTest(unittest.TestCase):
             self.assertGreater(pdf.stat().st_size, 1000)
             self.assertGreaterEqual(receipt["pages"], 1)
             self.assertTrue(Path(receipt["typstSource"]).is_file())
+            self.assertEqual(len(receipt["fingerprint"]), 64)
 
     def test_relative_image_resolves(self):
         with scratch() as tmp:

@@ -73,8 +73,10 @@ def typeset_document(path: str) -> dict:
 
     Runs validation first and refuses to build while error findings
     exist (re-run validate_document for the list). Writes the draft pair
-    <stem>.build.typ and <stem>.build.pdf beside the document; publish
-    with publish_document. Read guide 'workflow' before first use.
+    <stem>.build.typ and <stem>.build.pdf beside the document; the
+    receipt carries pages, compile time, and the sha256 fingerprint that
+    publish_document's expected_fingerprint expects. Read guide
+    'workflow' before first use.
     """
     return typeset_markdown(resolve(path))
 
@@ -144,10 +146,12 @@ def publish_document(
 ) -> dict:
     """Copy a built draft PDF to its final destination.
 
-    The sha256 fingerprint makes the copy explicit: pass the receipt's
-    fingerprint to fail loudly if the draft changed. replace overwrites
-    a differing target; remove_source deletes the draft pair so one
-    final file remains.
+    Parameters: path (the draft .build.pdf), output (the final file),
+    replace (overwrite a differing target), expected_fingerprint (the
+    64-hex sha256 fingerprint from the typeset_document receipt),
+    remove_source (delete the draft pair after copying). Passing
+    expected_fingerprint fails loudly if the draft changed since it was
+    built; remove_source leaves exactly one final file.
     """
     source = resolve(path)
     return publish(

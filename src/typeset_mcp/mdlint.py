@@ -136,6 +136,16 @@ def validate_markdown(path: Path) -> dict:
                 "",
             )
         )
+    if not stats.get("h1") and not frontmatter.get("title") and body.strip():
+        findings.append(
+            Finding(
+                "H1_MISSING",
+                "advisory",
+                1,
+                "neither frontmatter 'title' nor a level-1 heading; the filename becomes the title",
+                "Set frontmatter 'title' or start the document with a single '# title' line.",
+            )
+        )
 
     errors = [f for f in findings if f.level == "error"]
     counts: Counter[str] = Counter(f.code for f in findings)
@@ -436,16 +446,6 @@ def _check_structure(
                 1,
                 "document has no content",
                 "Write content below the frontmatter.",
-            )
-        )
-    elif h1_count == 0:
-        findings.append(
-            Finding(
-                "H1_MISSING",
-                "advisory",
-                1,
-                "no level-1 heading; the title falls back to the filename",
-                "Start the document with a single '# title' line.",
             )
         )
 

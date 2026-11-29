@@ -6,9 +6,10 @@ These are the habits behind `validate_document`, `measure_document`, and
 
 ## Structure
 
-- One `#` heading per document; it becomes the title. No `#` is legal
-  (frontmatter `title` or the filename is used), but a real title reads
-  better.
+- One `#` heading per document; it becomes the title. With frontmatter
+  `title` set the title is covered; with neither, the filename is used
+  (`H1_MISSING` advises, and report/beamer covers need the frontmatter
+  title anyway).
 - Never skip heading levels; jumping from `##` to `####` breaks the outline.
 - Section titles stay distinct; duplicates confuse navigation.
 

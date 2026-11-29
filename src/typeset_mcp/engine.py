@@ -20,6 +20,7 @@ from .errors import TypesetError
 from .imagefetch import localize_images
 from .mdconvert import markdown_to_typst, relocate_image_paths
 from .mdlint import validate_markdown
+from .publish import _fingerprint
 
 _cache_dir: Path | None = None
 
@@ -125,6 +126,7 @@ def typeset_markdown(path: Path) -> dict:
             "typstSource": str(typ_path),
             "pages": pages,
             "advisoryCount": report["advisoryCount"],
+            "fingerprint": _fingerprint(pdf_path),
         }
     )
     if report.get("projectConfig"):

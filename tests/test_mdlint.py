@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -5,6 +6,8 @@ from typeset_mcp.errors import TypesetError
 from typeset_mcp.mdlint import validate_markdown
 
 FIXTURES = Path(__file__).parent / "fixtures"
+REPO = Path(__file__).resolve().parents[1]
+SCRATCH = REPO / ".tmp"
 
 
 class ValidateMarkdownTest(unittest.TestCase):
@@ -33,6 +36,23 @@ class ValidateMarkdownTest(unittest.TestCase):
         )
         for code in expected:
             self.assertIn(code, counts, f"expected {code} in {counts}")
+
+    def test_h1_missing_depends_on_any_title(self):
+        SCRATCH.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
+            titled = Path(tmp) / "titled.md"
+            titled.write_text(
+                "---\ntitle: 有题\n---\n\n正文内容。\n",
+                encoding="utf-8",
+            )
+            report = validate_markdown(titled)
+            self.assertNotIn("H1_MISSING", report["counts"])
+
+            bare = Path(tmp) / "bare.md"
+            bare.write_text("正文内容。\n", encoding="utf-8")
+            report = validate_markdown(bare)
+            self.assertIn("H1_MISSING", report["counts"])
+            self.assertIn("filename", report["findings"][0]["message"])
 
     def test_missing_file_raises(self):
         with self.assertRaises(TypesetError) as context:

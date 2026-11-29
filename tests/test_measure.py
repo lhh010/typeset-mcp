@@ -53,6 +53,19 @@ class MeasureTest(unittest.TestCase):
             self.assertTrue(fitted)
             self.assertGreater(report["estimatedPages"], 0)
 
+    def test_measure_is_theme_aware_for_beamer(self):
+        with scratch() as tmp:
+            markdown = tmp / "beamer.md"
+            markdown.write_text(
+                (FIXTURES / "beamer.md").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            report = measure_document(markdown)
+            self.assertEqual(report["theme"], "beamer")
+            self.assertEqual(report["textWidthPt"], 739.85)
+            self.assertEqual(report["estimatedPages"], 4)
+            self.assertEqual(report["risks"], [])
+
     def test_clean_document_has_no_risks(self):
         with scratch() as tmp:
             markdown = tmp / "clean.md"
