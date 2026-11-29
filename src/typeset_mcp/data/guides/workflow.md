@@ -21,9 +21,11 @@ and the published file stay separate until you publish deliberately.
 5. `render_pages` — renders pages to PNG (first three come back inline)
    for a visual check before publishing; render only the pages that
    changed.
-6. `publish_document` — copies the draft to its final filename with a
-   sha256 fingerprint. `replace=true` overwrites; `remove_source=true`
-   clears the draft pair so exactly one final file remains.
+6. `publish_document` — copies the draft to its final file. Parameters:
+   `path` (the draft `.build.pdf`), `output` (the final file),
+   `replace` (overwrite a differing target), `expected_fingerprint`
+   (the 64-hex sha256 from the typeset receipt), `remove_source` (clear
+   the draft pair). One final file remains.
 
 Remote images are localized automatically on the next build: they are
 downloaded into `.typeset-assets/` once, and the reference is rewritten,

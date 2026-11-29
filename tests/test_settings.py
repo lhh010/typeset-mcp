@@ -105,6 +105,40 @@ class ProjectConfigTest(unittest.TestCase):
             self.assertEqual(context.exception.code, "PROJECT_CONFIG_INVALID")
 
 
+class ReceiptContractTest(unittest.TestCase):
+    def test_json_text_serializes_yaml_dates(self):
+        import datetime
+
+        from typeset_mcp.jsonio import json_text
+
+        text = json_text({"ok": True, "date": datetime.date(2026, 11, 29)})
+        self.assertIn("2026-11-29", text)
+
+    def test_tool_wrapper_surfaces_internal_errors(self):
+        import json
+
+        from typeset_mcp.server import _tool
+
+        @_tool
+        def boom(value: str) -> dict:
+            raise ValueError(f"boom {value}")
+
+        payload = json.loads(boom("x"))
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error"]["code"], "INTERNAL_ERROR")
+        self.assertIn("boom x", payload["error"]["message"])
+
+    def test_yaml_date_passes_validation(self):
+        with scratch() as tmp:
+            markdown = tmp / "dated.md"
+            markdown.write_text(
+                "---\ntitle: 有题\ndate: 2026-11-29\n---\n\n正文内容。\n",
+                encoding="utf-8",
+            )
+            report = validate_markdown(markdown)
+            self.assertTrue(report["ok"], report["counts"])
+
+
 class BuildDirTest(unittest.TestCase):
     def setUp(self):
         set_cache_dir(REPO / ".typst" / "cache")

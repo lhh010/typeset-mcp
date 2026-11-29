@@ -10,8 +10,20 @@ These are the habits behind `validate_document`, `measure_document`, and
   `title` set the title is covered; with neither, the filename is used
   (`H1_MISSING` advises, and report/beamer covers need the frontmatter
   title anyway).
+- Sections may start at `##`: minimal and report promote the top level
+  one step automatically, so numbering starts at 1 instead of 0.1. In
+  beamer `##` stays the slide boundary by design.
 - Never skip heading levels; jumping from `##` to `####` breaks the outline.
 - Section titles stay distinct; duplicates confuse navigation.
+
+## Frontmatter keys
+
+`title` (str), `subtitle` (str), `author` (str or list), `date`
+(string or unquoted ISO date, both fine), `lang` (str, default zh),
+`theme` (minimal | report | beamer), `numbering` (bool, default true),
+`keywords` (list of str), `stylesheet` (.typ path or list),
+`buildDir` (relative directory). Unknown keys are advisory findings;
+wrong types are errors with the expected type in the message.
 
 ## Tables
 

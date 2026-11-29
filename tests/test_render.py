@@ -63,6 +63,17 @@ class RenderPagesTest(unittest.TestCase):
             render_pages(Path("no-such.pdf"))
         self.assertEqual(context.exception.code, "FILE_NOT_FOUND")
 
+    def test_render_error_payload_keeps_pages_field(self):
+        import json
+
+        from typeset_mcp.server import render_pages as tool
+
+        result = tool("no-such.pdf", None, 110)
+        payload = json.loads(result[0])
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload.get("pages"), [])
+        self.assertEqual(payload["error"]["code"], "FILE_NOT_FOUND")
+
 
 if __name__ == "__main__":
     unittest.main()

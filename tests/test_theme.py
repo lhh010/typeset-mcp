@@ -82,6 +82,21 @@ class ThemeTest(unittest.TestCase):
             self.assertIn("第二部分", texts[2])
             self.assertIn("总结", texts[3])
 
+    def test_report_sections_without_h1_are_promoted(self):
+        with scratch() as tmp:
+            markdown = tmp / "sections.md"
+            markdown.write_text(
+                "---\ntitle: 报告标题\ntheme: report\n---\n\n## 系统概览\n\n正文一。\n\n## 运行指标\n\n正文二。\n",
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            source = Path(receipt["typstSource"]).read_text(encoding="utf-8")
+            self.assertIn("= 系统概览", source)
+            self.assertNotIn("== 系统概览", source)
+            body_text = PdfReader(str(Path(receipt["output"]))).pages[2].extract_text() or ""
+            self.assertNotIn("0.1", body_text)
+            self.assertNotIn("0.2", body_text)
+
     def test_document_metadata_is_written(self):
         with scratch() as tmp:
             markdown = tmp / "report.md"

@@ -164,6 +164,25 @@ def _strip_leading_heading(body: str, title: str) -> str:
     return body
 
 
+HEADING_ANY_RE = re.compile(r"(?m)^(={2,6}) (.+)$")
+
+
+def _promote_headings(body: str) -> str:
+    """Shift headings up one level when the top level is '=='.
+
+    A document whose sections start at '##' would otherwise number them
+    0.1, 0.2, ... in the outline. Applies to minimal and report; beamer
+    keeps '==' as the slide boundary by design.
+    """
+    if re.search(r"(?m)^= ", body) or not re.search(r"(?m)^== ", body):
+        return body
+
+    def shift(match) -> str:
+        return "=" * (len(match.group(1)) - 1) + " " + match.group(2)
+
+    return HEADING_ANY_RE.sub(shift, body)
+
+
 def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: Path | None = None) -> str:
     """Convert Markdown text to compilable Typst source."""
     settings = frontmatter or {}
@@ -199,6 +218,7 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
         cover = ""
         if resolved:
             body = _strip_leading_heading(body, resolved)
+            body = _promote_headings(body)
             subtitle = str(settings["subtitle"]) if settings.get("subtitle") else None
             author = settings.get("author") if settings.get("author") else ""
             date = str(settings["date"]) if settings.get("date") else ""
@@ -216,6 +236,8 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
             date = str(settings["date"]) if settings.get("date") else ""
             cover = _cover_block(resolved, subtitle, author, date, sizes=(32, 18, 14))
         return front + "\n" + cover + "\n" + body
+    body = _promote_headings(body)
+    heading = HEADING_LINE_RE.search(body)
     if isinstance(title, str) and title and not heading:
         body = f"= {title}\n\n" + body
     return front + "\n" + body

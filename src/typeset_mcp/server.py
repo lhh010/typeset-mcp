@@ -49,6 +49,16 @@ def _tool(function):
             if error.details:
                 payload["error"]["details"] = error.details
             return json_text(payload)
+        except Exception as error:  # surface details instead of a silent MCP failure
+            return json_text(
+                {
+                    "ok": False,
+                    "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": f"{type(error).__name__}: {error}"[:400],
+                    },
+                }
+            )
 
     return wrapped
 
@@ -128,7 +138,11 @@ def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> l
     except TypesetError as error:
         return [
             json_text(
-                {"ok": False, "error": {"code": error.code, "message": error.message}}
+                {
+                    "ok": False,
+                    "pages": [],
+                    "error": {"code": error.code, "message": error.message},
+                }
             )
         ]
     inline = [Image(path=entry["file"]) for entry in receipt["pages"][:3]]
