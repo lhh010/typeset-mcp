@@ -264,7 +264,12 @@ def measure_document(path: Path) -> dict:
     else:
         pages = _estimate_pages(body, tables, code_blocks, images, geo)
     risks = [
-        {"code": "TABLE_TOO_WIDE", "line": table["line"], "estWidthPt": table["estWidthPt"]}
+        {
+            "code": "TABLE_TOO_WIDE",
+            "line": table["line"],
+            "estWidthPt": table["estWidthPt"],
+            "hint": "Split the table or drop columns; cell text also wraps, so this is a planning signal, not a hard failure.",
+        }
         for table in tables
         if not table["fits"]
     ]

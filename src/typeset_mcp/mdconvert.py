@@ -312,9 +312,10 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
             subtitle = str(settings["subtitle"]) if settings.get("subtitle") else None
             author = settings.get("author") if settings.get("author") else ""
             date = str(settings["date"]) if settings.get("date") else ""
+            outline_title = "目录" if lang == "zh" else "Contents"
             cover = (
                 _cover_block(resolved, subtitle, author, date)
-                + "\n#outline(title: [目录], depth: 2)\n#pagebreak()\n"
+                + f"\n#outline(title: [{outline_title}], depth: 2)\n#pagebreak()\n"
             )
         return front + "\n" + cover + "\n" + body
     if theme == "beamer":

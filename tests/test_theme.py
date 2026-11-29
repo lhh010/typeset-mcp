@@ -97,6 +97,18 @@ class ThemeTest(unittest.TestCase):
             self.assertNotIn("0.1", body_text)
             self.assertNotIn("0.2", body_text)
 
+    def test_outline_title_follows_language(self):
+        with scratch() as tmp:
+            markdown = tmp / "en.md"
+            markdown.write_text(
+                "---\ntitle: English Report\nlang: en\ntheme: report\n---\n\n# English Report\n\n## Section One\n\nBody.\n",
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            source = Path(receipt["typstSource"]).read_text(encoding="utf-8")
+            self.assertIn("Contents", source)
+            self.assertNotIn("[目录]", source)
+
     def test_document_metadata_is_written(self):
         with scratch() as tmp:
             markdown = tmp / "report.md"

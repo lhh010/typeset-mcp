@@ -138,6 +138,16 @@ class ContrastAndGeometryTest(unittest.TestCase):
             self.assertGreaterEqual(report["metrics"]["linksInternal"], 1)
             self.assertNotIn("BROKEN_LINK", report["counts"])
 
+    def test_justified_text_does_not_flood_overflow(self):
+        paragraph = "这是一段用于回归测试的很长正文文字，" * 12
+        source = (
+            '#set page(paper: "a4", margin: 2.2cm)\n'
+            '#set text(lang: "zh", size: 10.5pt, font: ("Times New Roman", "Microsoft YaHei"))\n'
+            f"#par(justify: true)[{paragraph}]\n"
+        )
+        report = self._audit_source(source, "justified.typ")
+        self.assertNotIn("TEXT_OVERFLOW_RISK", report["counts"], report["counts"])
+
     def test_long_raw_line_flags_overflow(self):
         report = self._audit_source(OVERFLOW_SOURCE, "overflow.typ")
         self.assertIn("TEXT_OVERFLOW_RISK", report["counts"], report["counts"])

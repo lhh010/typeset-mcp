@@ -27,6 +27,7 @@ BACKGROUND_AREA_FRACTION = 0.55
 CONTRAST_BODY = 4.5  # WCAG AA for normal text
 CONTRAST_LARGE = 3.0  # WCAG AA for large text (>= 18pt)
 LARGE_TEXT_PT = 18.0
+OVERFLOW_SLACK_PT = 24.0  # justified lines end at the margin; real overflows are gross
 FOOTNOTE_ZONE = 0.85  # bottom page fraction where small text is footnote-like
 FOOTNOTE_MIN_PT = 6.5
 SPLIT_BOTTOM = 0.88  # table ending below this fraction risks a page split
@@ -540,7 +541,7 @@ def audit_pdf(path: Path) -> dict:
             table_geometry.append({"page": number, "tables": page_tables[:6]})
         text_area_edge = width - MARGIN_X_PT
         for table in page_tables:
-            if table["rightPt"] > text_area_edge + 6.0:
+            if table["rows"] >= 3 and table["rightPt"] > text_area_edge + 6.0:
                 findings.append(
                     PdfFinding(
                         "TABLE_BEYOND_TEXT_AREA",
@@ -551,18 +552,22 @@ def audit_pdf(path: Path) -> dict:
                     )
                 )
         lowest_y_top = max(run["yTop"] for run in runs)
+        overflow_samples: list[str] = []
         for run in runs:
             edge = run["x"] + _estimated_width(run["text"], run["size"])
-            if edge > width - 2 or run["x"] < -1:
-                findings.append(
-                    PdfFinding(
-                        "TEXT_OVERFLOW_RISK",
-                        "advisory",
-                        number,
-                        f"text may run past the page edge: '{run['text'][:28]}'",
-                        "Shorten the line or wrap the block; the estimate uses glyph widths, not exact metrics.",
-                    )
+            if edge > width + OVERFLOW_SLACK_PT or run["x"] < -1:
+                overflow_samples.append(run["text"][:28])
+        if overflow_samples:
+            findings.append(
+                PdfFinding(
+                    "TEXT_OVERFLOW_RISK",
+                    "advisory",
+                    number,
+                    f"{len(overflow_samples)} text runs may run past the page edge (first: '{overflow_samples[0]}')",
+                    "Shorten the line or wrap the block; the estimate uses glyph widths, not exact metrics.",
                 )
+            )
+        for run in runs:
             if (
                 body_size
                 and run["size"] >= body_size * HEADING_FACTOR
