@@ -41,6 +41,11 @@ def parser() -> argparse.ArgumentParser:
         default=None,
         help="Typst package cache (default: <first root>/.typeset-cache).",
     )
+    root.add_argument(
+        "--allow-private-images",
+        action="store_true",
+        help="Let image localization fetch private/link-local addresses (trusted intranet). Blocked by default.",
+    )
     root.add_argument("--version", action="version", version=f"typeset-mcp {__version__}")
     return root
 
@@ -64,6 +69,10 @@ def main(argv: list[str] | None = None) -> int:
         else roots[0] / ".typeset-cache"
     )
     set_cache_dir(cache)
+
+    from .imagefetch import configure_fetch
+
+    configure_fetch(arguments.allow_private_images)
 
     from .server import mcp
 

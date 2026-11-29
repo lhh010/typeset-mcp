@@ -4,7 +4,7 @@ Markdown → PDF 排版 MCP。方法论参考 [oh-my-ppt-skill](https://gitee.co
 
 ## 状态
 
-Phase 3 完成：**9 个工具 + 三主题（minimal/report/beamer）+ 视觉复核 + 表格几何实测 + 外链图片本地化 + PDF 元数据，31 项测试全绿**（含 stdio 真实 MCP 客户端往返，含内联图片返回）。
+Phase 3 完成：**9 个工具 + 三主题（minimal/report/beamer）+ 视觉复核 + 表格几何实测 + 外链图片本地化（含出口沙箱）+ PDF 元数据，45 项测试全绿**（含 stdio 真实 MCP 客户端往返，含内联图片返回）。
 
 ```
 uv sync
@@ -54,7 +54,7 @@ command = '<本仓库路径>\.venv\Scripts\python.exe'
 args = ["-m", "typeset_mcp"]
 ```
 
-选项：`--root`（可重复，工作区根）、`--restrict-paths`、`--cache-dir`（Typst 包缓存，默认 `<root>/.typeset-cache`）、`--transport http`（Streamable HTTP，127.0.0.1:8766）。
+选项：`--root`（可重复，工作区根）、`--restrict-paths`、`--cache-dir`（Typst 包缓存，默认 `<root>/.typeset-cache`）、`--allow-private-images`（允许图片本地化访问内网地址，默认封禁）、`--transport http`（Streamable HTTP，127.0.0.1:8766）。
 
 ## 环境
 
@@ -70,7 +70,7 @@ args = ["-m", "typeset_mcp"]
 ## 实测数据
 
 - 冷编译（含包下载 + 字体扫描）：3.5 s；热编译：**~420 ms**
-- 31 项测试 13 s（fixtures 无数学公式 → 离线可跑；mermaid/math 首次需联网下载包并缓存）
+- 45 项测试 15 s（fixtures 无数学公式 → 离线可跑；mermaid/math 首次需联网下载包并缓存）
 - 对比度/坐标/表格几何审计均基于 PDF 内容流，与渲染同源
 
 ## 设计要点（为什么这样做）
@@ -80,9 +80,19 @@ args = ["-m", "typeset_mcp"]
 - **审计克制**：错误只有客观缺陷（字体未嵌入、无文本层、结构校验失败），其余全部是 advisory 且按码聚合上限；对比度按 WCAG AA（正文 4.5:1、大字 3:1）。
 - **写前估算与写后审计互补**：`measure_document` 用字形宽度启发式在编译前预警；`audit_document` 用真实产物回验（含表格右边界实测）。
 - **视觉复核闭环**：`render_pages` 让多模态 Agent 亲眼看到页面（前 3 页内联），文字审计之外的"美观问题"交给眼睛。
-- **本地化优先**：外链图片下载一次进 `.typeset-assets/` 并重写引用，之后离线可复现；下载失败回退 Typst 抓取，构建不断链。
+- **本地化优先 + 出口沙箱**：外链图片经 netguard 出口沙箱（SSRF 防护）下载一次进 `.typeset-assets/` 并重写引用，之后离线可复现；被封禁地址的引用直接从文档移除，普通网络失败回退 Typst 抓取，构建不断链。
 - **零系统 TEMP 依赖**：所有中间产物都在项目目录内——Typst 包缓存、草稿对、`.publishing` 原子改名、`.pages/` 渲染产物、`.typeset-assets/`、测试 `.tmp/`。
 - **进程内转换**：md2typst 以 API 调用（字符串进出），绕开其 CLI 在中文 Windows 上用 GBK 读文件的崩溃。
+
+## 安全（外链图片出口沙箱）
+
+- **协议白名单**：仅 http/https；`file://`、`ftp://` 等直接拒绝。
+- **地址封禁**：环回、RFC1918 私网、链路本地（含云元数据 `169.254.169.254`）、CGNAT、组播、保留段、IPv6 ULA/链路本地等，DNS 解析后逐一校验。
+- **连接级钉扎**：socket 只连向通过校验的具体地址，关闭校验-连接之间的 DNS rebinding 竞态。
+- **重定向逐跳再校验**：跳转后的新地址重新走同一套守卫，最多 5 跳；非 http(s) 跳转直接拒绝。
+- **封禁即丢弃**：被封禁的 URL 不只拒绝下载，还会把引用从 Markdown 中移除，防止编译器回退抓取成为旁路。
+- **输入约束**：单图 20MB 上限、单文档最多 50 张远程图、HTML 伪装 SVG 拒绝、哈希文件名写入固定目录（无路径穿越）。
+- **逃生开关**：可信内网文档用 `--allow-private-images` 启动（协议白名单仍然生效）。
 
 ## 踩坑记录
 

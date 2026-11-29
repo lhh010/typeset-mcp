@@ -35,7 +35,11 @@ These are the habits behind `validate_document`, `measure_document`, and
   file for crisp print).
 - Remote `https://` images work: the build localizes them into
   `.typeset-assets/` on the next `typeset_document` call (network
-  needed once).
+  needed once, then cached). Private, loopback, and link-local
+  addresses (including cloud metadata) are refused by the egress
+  guard and the reference is dropped with a manifest entry; start
+  the server with `--allow-private-images` for trusted intranet
+  sources.
 
 ## Diagrams (mermaid)
 
