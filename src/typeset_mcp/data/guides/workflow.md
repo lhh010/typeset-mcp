@@ -20,7 +20,8 @@ and the published file stay separate until you publish deliberately.
    reader will actually feel.
 5. `render_pages` — renders pages to PNG (first three come back inline)
    for a visual check before publishing; render only the pages that
-   changed.
+   changed. Dense pages and diagrams deserve dpi 200: small text at the
+   default 110dpi can mislead a visual review.
 6. `publish_document` — copies the draft to its final file. Parameters:
    `path` (the draft `.build.pdf`), `output` (the final file),
    `replace` (overwrite a differing target), `expected_fingerprint`

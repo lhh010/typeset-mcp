@@ -13,13 +13,18 @@ at compile time.
 from __future__ import annotations
 
 import re
+import urllib.parse
 from pathlib import Path
 
 import md2typst
 
 from .errors import TypesetError
 from .imageinfo import probe_image
-from .layout import TEXT_WIDTH_PT
+from .layout import (
+    BEAMER_MARGIN_Y_PT,
+    BEAMER_PAGE_HEIGHT_PT,
+    TEXT_WIDTH_PT,
+)
 
 IMAGE_CALL_RE = re.compile(r'#image\(\s*"([^"]+)"\s*(?:,\s*([^)]*))?\)')
 HEADING_LINE_RE = re.compile(r"(?m)^= (.+)$")
@@ -27,10 +32,18 @@ MAKE_TITLE_CALL_RE = re.compile(r"(?m)^#doc-make-title\(\)\s*\n?")
 KNOWN_THEMES = ("minimal", "report", "beamer")
 
 
-def build_preamble(lang: str, numbering: bool, theme: str = "minimal") -> str:
+def build_preamble(
+    lang: str,
+    numbering: bool,
+    theme: str = "minimal",
+    heading_numbering: bool = True,
+) -> str:
     page_numbering = 'numbering: "1"' if numbering else "numbering: none"
     slide_numbering = 'numbering: "1 / 1"' if numbering else "numbering: none"
     language = f'lang: "{lang}"' + (', region: "cn"' if lang == "zh" else "")
+    heading_rule = (
+        'numbering: "1.1"' if heading_numbering and theme != "beamer" else "numbering: none"
+    )
     if theme == "beamer":
         return f"""// ---- typeset-mcp theme: beamer (CJK-first) ----
 #set page(paper: "presentation-16-9", margin: (x: 1.8cm, y: 1.5cm), {slide_numbering})
@@ -49,7 +62,7 @@ def build_preamble(lang: str, numbering: bool, theme: str = "minimal") -> str:
 #set page(paper: "a4", margin: (x: 2.2cm, y: 2.5cm), {page_numbering})
 #set text({language}, size: 10.5pt, font: ("Times New Roman", "Microsoft YaHei"))
 #set par(justify: true, leading: 0.8em)
-#set heading(numbering: "1.1")
+#set heading({heading_rule})
 #show raw.where(block: true): set block(fill: luma(245), inset: 8pt, radius: 4pt, width: 100%)
 #show raw.where(block: true): set text(font: ("Consolas", "Microsoft YaHei"), size: 9pt)
 #show raw.where(block: false): set text(font: ("Consolas", "Microsoft YaHei"))
@@ -122,6 +135,67 @@ def _inline_stylesheets(settings: dict, base_dir: Path) -> str:
     return "\n".join(blocks)
 
 
+def _decode_image_paths(body: str, base_dir: Path | None) -> str:
+    """Undo the markdown parser's percent-encoding of non-ASCII image paths.
+
+    The CommonMark layer encodes CJK filenames; Typst then cannot find the
+    file. Decoding is only applied when the decoded file exists (or no
+    base_dir is known), so files genuinely named with % survive.
+    """
+
+    def replace(match) -> str:
+        path = match.group(1)
+        if "%" not in path:
+            return match.group(0)
+        decoded = urllib.parse.unquote(path)
+        if decoded == path:
+            return match.group(0)
+        if base_dir is not None and not (base_dir / decoded).is_file():
+            return match.group(0)
+        return f'#image("{decoded}"'
+
+    return re.sub(r'#image\("([^"]+)"', replace, body)
+
+
+def _escape_tildes(body: str) -> str:
+    """Escape bare ~ so Typst renders a literal tilde, not a nbsp.
+
+    Fenced raw blocks, typst directive lines (starting with #), and inline
+    code (between backticks) are left untouched.
+    """
+    out: list[str] = []
+    fence = ""
+    for line in body.splitlines():
+        if fence:
+            out.append(line)
+            if line.startswith(fence[:3]):
+                fence = ""
+            continue
+        stripped = line.lstrip()
+        if stripped.startswith("\u0060\u0060\u0060"):
+            fence = "\u0060\u0060\u0060"
+            out.append(line)
+            continue
+        if stripped.startswith("#"):
+            out.append(line)
+            continue
+        parts = line.split("\u0060")
+        for index in range(0, len(parts), 2):  # even indexes are text
+            if "~" in parts[index]:
+                parts[index] = parts[index].replace("~", "\\~")
+        out.append("\u0060".join(parts))
+    return "\n".join(out)
+
+
+def _beamer_fit_width(info: dict) -> float:
+    """Width that keeps a beamer image inside the slide body height."""
+    if not info["height"]:
+        return TEXT_WIDTH_PT
+    usable_height = (BEAMER_PAGE_HEIGHT_PT - 2 * BEAMER_MARGIN_Y_PT) * 0.82
+    aspect = info["width"] / info["height"]
+    return round(usable_height * aspect, 1)
+
+
 def relocate_image_paths(source: str, prefix: str) -> str:
     """Rewrite #image() paths for a .typ file moved into a build directory."""
     if not prefix:
@@ -136,8 +210,12 @@ def relocate_image_paths(source: str, prefix: str) -> str:
     return re.sub(r'#image\("([^"]+)"', replace, source)
 
 
-def _constrain_images(body: str, base_dir: Path) -> str:
-    """Wider-than-text-area images gain width: 100% so they fit."""
+def _constrain_images(body: str, base_dir: Path, theme: str = "minimal") -> str:
+    """Oversized images gain a width that fits the page.
+
+    Portrait themes cap at the text width (width: 100%); beamer also keeps
+    the image inside the slide body height (width in pt).
+    """
 
     def replace(match) -> str:
         path, extra = match.group(1), (match.group(2) or "").strip()
@@ -149,8 +227,15 @@ def _constrain_images(body: str, base_dir: Path) -> str:
         if not candidate.is_file():
             return match.group(0)
         info = probe_image(candidate)
-        if info["width"] and info["width"] * 72.0 / 96.0 > TEXT_WIDTH_PT:
-            args = "width: 100%" + (f", {extra}" if extra else "")
+        if not info["width"]:
+            return match.group(0)
+        natural_width = info["width"] * 72.0 / 96.0
+        limit = TEXT_WIDTH_PT
+        if theme == "beamer":
+            limit = min(limit, _beamer_fit_width(info))
+        if natural_width > limit:
+            width_value = "100%" if limit >= TEXT_WIDTH_PT else f"{limit}pt"
+            args = f"width: {width_value}" + (f", {extra}" if extra else "")
             return f'#image("{path}", {args})'
         return match.group(0)
 
@@ -190,6 +275,9 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     numbering = settings.get("numbering", True)
     if not isinstance(numbering, bool):
         numbering = True
+    heading_numbering = settings.get("headingNumbering", True)
+    if not isinstance(heading_numbering, bool):
+        heading_numbering = True
     theme = settings.get("theme") if isinstance(settings.get("theme"), str) else None
     if theme not in KNOWN_THEMES:
         theme = "minimal"
@@ -201,14 +289,16 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     # themes here own title rendering, so drop the call (the #let variables
     # stay, inert and reusable by custom stylesheets).
     body = MAKE_TITLE_CALL_RE.sub("", body)
+    body = _decode_image_paths(body, Path(base_dir) if base_dir else None)
+    body = _escape_tildes(body)
     if base_dir is not None:
-        body = _constrain_images(body, Path(base_dir))
+        body = _constrain_images(body, Path(base_dir), theme)
 
     title = settings.get("title")
     heading = HEADING_LINE_RE.search(body)
     heading_text = heading.group(1).strip() if heading else None
     resolved = title if isinstance(title, str) and title else heading_text
-    front = build_preamble(lang, numbering, theme)
+    front = build_preamble(lang, numbering, theme, heading_numbering)
     if resolved:
         front += _document_block(settings, resolved)
     if base_dir is not None:

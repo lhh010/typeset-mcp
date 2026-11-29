@@ -139,6 +139,77 @@ class ReceiptContractTest(unittest.TestCase):
             self.assertTrue(report["ok"], report["counts"])
 
 
+class RealWorldFixesTest(unittest.TestCase):
+    """Fixes driven by the round-2 field test (Chinese paths, tildes, beamer)."""
+
+    def setUp(self):
+        set_cache_dir(REPO / ".typst" / "cache")
+
+    def test_chinese_image_path_compiles(self):
+        with scratch() as tmp:
+            (tmp / "images").mkdir()
+            (tmp / "images" / "图片01.png").write_bytes(make_png(60, 40))
+            markdown = tmp / "doc.md"
+            markdown.write_text(
+                "---\ntitle: 中文路径\n---\n\n# 中文路径\n\n![配图](images/图片01.png)\n\n正文。\n",
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            self.assertTrue(Path(receipt["output"]).is_file())
+            source = Path(receipt["typstSource"]).read_text(encoding="utf-8")
+            self.assertIn("images/图片01.png", source)
+
+    def test_tilde_survives_as_literal(self):
+        with scratch() as tmp:
+            markdown = tmp / "doc.md"
+            markdown.write_text(
+                "---\ntitle: 波浪号\n---\n\n# 波浪号\n\n把包放到 ~/ 下，路径为 ~/lab5_ws。\n",
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            text = PdfReader(receipt["output"]).pages[0].extract_text() or ""
+            self.assertIn("~/", text)
+            self.assertIn("lab5_ws", text)
+
+    def test_beamer_tall_image_fits_one_page(self):
+        with scratch() as tmp:
+            (tmp / "tall.png").write_bytes(make_png(800, 600))
+            markdown = tmp / "doc.md"
+            markdown.write_text(
+                "---\ntitle: 高图\ntheme: beamer\n---\n\n# 高图\n\n## 页面\n\n![tall](tall.png)\n",
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            source = Path(receipt["typstSource"]).read_text(encoding="utf-8")
+            image_line = [l for l in source.splitlines() if "tall.png" in l][0]
+            self.assertIn("pt", image_line)
+            self.assertEqual(receipt["pages"], 2)  # title slide + one content slide
+
+    def test_manual_heading_numbers_advisory_and_switch(self):
+        with scratch() as tmp:
+            markdown = tmp / "doc.md"
+            markdown.write_text(
+                "---\ntitle: 手工编号\n---\n\n# 1. 章节\n\n正文。\n",
+                encoding="utf-8",
+            )
+            report = validate_markdown(markdown)
+            self.assertIn("MANUAL_HEADING_NUMBERS", report["counts"])
+            receipt = typeset_markdown(markdown)
+            source = Path(receipt["typstSource"]).read_text(encoding="utf-8")
+            self.assertIn('numbering: "1.1"', source)
+
+            switched = tmp / "switched.md"
+            switched.write_text(
+                "---\ntitle: 手工编号\nheadingNumbering: false\n---\n\n# 1. 章节\n\n正文。\n",
+                encoding="utf-8",
+            )
+            report = validate_markdown(switched)
+            self.assertNotIn("MANUAL_HEADING_NUMBERS", report["counts"])
+            receipt = typeset_markdown(switched)
+            source = Path(receipt["typstSource"]).read_text(encoding="utf-8")
+            self.assertIn("numbering: none", source)
+
+
 class BuildDirTest(unittest.TestCase):
     def setUp(self):
         set_cache_dir(REPO / ".typst" / "cache")

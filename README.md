@@ -105,10 +105,13 @@ args = ["-m", "typeset_mcp"]
 5. YAML 的 `date: 2026-11-28` 会被解析成 `datetime.date` → frontmatter 校验接受 str/date/datetime。
 6. typst-py PNG 输出仅支持单页文档 → 渲染用 pypdfium2。
 7. md2typst 见到 frontmatter title 就自动调 `#doc-make-title()` 渲染自己的标题块（beamer 下会独占一页）→ 统一由主题渲染标题，正则移除其调用。
+8. CommonMark 层把中文图片名 percent-encode（validate 按原名过、Typst 编译挂）→ 写 .typ 前解码回原名。
+9. Typst 把正文 `~` 当不换行空格 → 转义为 `~`（代码/指令行不动）。
+10. MCP 服务器进程不热加载代码 → 改完代码要 set_bundle 禁用/启用重启连接。
 
 ## 下一步（Phase 5 候选）
 
-- Claude Code / DSH 实战接入与反馈驱动迭代
+- 图片预缩放/重编码（当前 PNG 无损原样嵌入，16 张截图产出 11MB 级 PDF）
 - 幻灯片进阶（分栏版式、页脚、主题色参数化）
 - 审计规则继续校准：行内代码换行、图表标题位置
 - 多文档聚合构建（一本书/多章节）

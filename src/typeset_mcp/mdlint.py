@@ -32,6 +32,7 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "lang": "str",
     "theme": "str",
     "numbering": "bool",
+    "headingNumbering": "bool",
     "keywords": "list",
     "stylesheet": "str|list",
     "buildDir": "str",
@@ -134,6 +135,20 @@ def validate_markdown(path: Path) -> dict:
                 1,
                 f"theme '{frontmatter.get('theme')}' needs a title for the cover slide (frontmatter 'title' or a level-1 heading)",
                 "",
+            )
+        )
+    if (
+        stats.get("manualHeadings")
+        and frontmatter.get("headingNumbering") is not False
+        and (frontmatter.get("theme") or config.get("theme")) != "beamer"
+    ):
+        findings.append(
+            Finding(
+                "MANUAL_HEADING_NUMBERS",
+                "advisory",
+                1,
+                f"{stats['manualHeadings']} headings carry manual numbers; automatic numbering would double them",
+                "Set headingNumbering: false when section titles already include numbers.",
             )
         )
     if not stats.get("h1") and not frontmatter.get("title") and body.strip():
@@ -267,6 +282,7 @@ def _check_structure(
     fence_line = 0
     fence_info = ""
     mermaid_blocks = 0
+    manual_headings = 0
     prev_level = 0
     h1_count = 0
     heading_lines: dict[str, int] = {}
@@ -348,6 +364,8 @@ def _check_structure(
                     )
                 )
             prev_level = level
+            if re.match(r"^\d+(\.\d+)*[.、\s]", heading_text.strip()):
+                manual_headings += 1
             key = re.sub(r"\s+", " ", heading_text.strip().lower())
             if key in heading_lines:
                 findings.append(
@@ -458,6 +476,7 @@ def _check_structure(
         "images": images,
         "headings": len(heading_lines),
         "h1": h1_count,
+        "manualHeadings": manual_headings,
         "wordsLatin": words_latin,
         "charsCjk": chars_cjk,
     }

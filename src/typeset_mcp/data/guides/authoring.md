@@ -20,10 +20,12 @@ These are the habits behind `validate_document`, `measure_document`, and
 
 `title` (str), `subtitle` (str), `author` (str or list), `date`
 (string or unquoted ISO date, both fine), `lang` (str, default zh),
-`theme` (minimal | report | beamer), `numbering` (bool, default true),
-`keywords` (list of str), `stylesheet` (.typ path or list),
-`buildDir` (relative directory). Unknown keys are advisory findings;
-wrong types are errors with the expected type in the message.
+`theme` (minimal | report | beamer), `numbering` (bool, page numbers,
+default true), `headingNumbering` (bool, section numbers, default true —
+set false when titles carry manual numbers), `keywords` (list of str),
+`stylesheet` (.typ path or list), `buildDir` (relative directory).
+Unknown keys are advisory findings; wrong types are errors with the
+expected type in the message.
 
 ## Tables
 
@@ -92,6 +94,10 @@ wrong types are errors with the expected type in the message.
 
 ## CJK
 
+- Non-ASCII image filenames work as-is (the engine undoes the markdown
+  parser's percent-encoding before compiling).
+- A literal `~` in body text survives (`~/lab5_ws` renders as written);
+  prefer inline code for paths anyway for monospace.
 - Do not insert manual spaces between Chinese and Latin; the engine
   handles spacing, and manual spaces double it.
 - Punctuation is kept off line starts automatically; no workaround
