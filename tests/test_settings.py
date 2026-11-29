@@ -11,6 +11,7 @@ from typeset_mcp.audit import audit_pdf
 from typeset_mcp.engine import set_cache_dir, typeset_markdown
 from typeset_mcp.errors import TypesetError
 from typeset_mcp.mdlint import validate_markdown
+from typeset_mcp.publish import publish
 
 FIXTURES = Path(__file__).parent / "fixtures"
 REPO = Path(__file__).resolve().parents[1]
@@ -124,6 +125,25 @@ class BuildDirTest(unittest.TestCase):
             source = typ.read_text(encoding="utf-8")
             self.assertIn("../dot.png", source)
             self.assertTrue(pdf.is_file())
+
+    def test_nested_build_dir_and_publish(self):
+        with scratch() as tmp:
+            (tmp / "dot.png").write_bytes(make_png(40, 20))
+            markdown = tmp / "doc.md"
+            markdown.write_text(
+                "---\nbuildDir: build/sub\ntitle: t\n---\n\n# t\n\n![dot](dot.png)\n\n正文。\n",
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            typ = Path(receipt["typstSource"])
+            self.assertEqual((typ.parent.parent.name, typ.parent.name), ("build", "sub"))
+            source = typ.read_text(encoding="utf-8")
+            self.assertIn("../../dot.png", source)
+            final = tmp / "final.pdf"
+            pub = publish(Path(receipt["output"]), final, remove_source=True)
+            self.assertTrue(final.is_file())
+            self.assertFalse(typ.is_file())
+            self.assertFalse(Path(receipt["output"]).is_file())
 
     def test_invalid_build_dir_fails(self):
         with scratch() as tmp:

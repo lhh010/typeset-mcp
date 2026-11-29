@@ -30,7 +30,7 @@ def render_pages(
     if total == 0:
         document.close()
         raise TypesetError("NOT_A_PDF", f"{path} has no pages")
-    if pages is None:
+    if not pages:  # None or empty list: render every page
         requested = list(range(1, total + 1))
     else:
         requested = sorted(set(pages))

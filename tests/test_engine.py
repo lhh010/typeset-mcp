@@ -96,6 +96,18 @@ class EngineTest(unittest.TestCase):
             self.assertIn("width: 100%", source)
             self.assertTrue(Path(receipt["output"]).is_file())
 
+    def test_compile_failure_propagates(self):
+        with scratch() as tmp:
+            typ = tmp / "bad.typ"
+            typ.write_text(
+                '#set page(paper: "a4")\n#undefined-function()\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(TypesetError) as context:
+                compile_pdf(typ, tmp / "bad.pdf")
+            self.assertEqual(context.exception.code, "COMPILE_FAILED")
+            self.assertIn("undefined", context.exception.message.lower())
+
     def test_markdown_to_typst_prepends_title(self):
         source = markdown_to_typst("正文\n", {"title": "补充标题"})
         self.assertIn("= 补充标题", source)

@@ -4,7 +4,7 @@ Markdown → PDF 排版 MCP。方法论参考 [oh-my-ppt-skill](https://gitee.co
 
 ## 状态
 
-Phase 4 完成：**9 个工具 + 三主题 + 视觉复核 + 外链图片本地化（含出口沙箱）+ PDF 元数据 + 样式表注入 + 项目级配置（typeset.yaml）+ 可配草稿目录 + 内链/表格跨页审计，54 项测试全绿**（含 stdio 真实 MCP 客户端往返，含内联图片返回）。
+Phase 4 完成并通过全量核验：**9 个工具 + 三主题 + 视觉复核 + 外链图片本地化（含出口沙箱）+ PDF 元数据 + 样式表注入 + 项目级配置（typeset.yaml）+ 可配草稿目录 + 内链/表格跨页审计，62 项测试全绿**（stdio 与 Streamable HTTP 双传输均实测）。
 
 ```
 uv sync
@@ -56,7 +56,7 @@ command = '<本仓库路径>\.venv\Scripts\python.exe'
 args = ["-m", "typeset_mcp"]
 ```
 
-选项：`--root`（可重复，工作区根）、`--restrict-paths`、`--cache-dir`（Typst 包缓存，默认 `<root>/.typeset-cache`）、`--allow-private-images`（允许图片本地化访问内网地址，默认封禁）、`--transport http`（Streamable HTTP，127.0.0.1:8766）。
+选项：`--root`（可重复，工作区根）、`--restrict-paths`、`--cache-dir`（Typst 包缓存，默认 `<root>/.typeset-cache`）、`--allow-private-images`（允许图片本地化访问内网地址，默认封禁）、`--transport http`（Streamable HTTP，端点 `http://127.0.0.1:8766/mcp`，mcp 2.x 客户端用 `streamable_http_client(url)` 连接）。
 
 ## 环境
 
@@ -72,7 +72,7 @@ args = ["-m", "typeset_mcp"]
 ## 实测数据
 
 - 冷编译（含包下载 + 字体扫描）：3.5 s；热编译：**~420 ms**
-- 54 项测试 19 s（fixtures 无数学公式 → 离线可跑；mermaid/math 首次需联网下载包并缓存）
+- 62 项测试 20 s（fixtures 无数学公式 → 离线可跑；mermaid/math 首次需联网下载包并缓存）
 - 对比度/坐标/表格几何审计均基于 PDF 内容流，与渲染同源
 
 ## 设计要点（为什么这样做）

@@ -43,6 +43,10 @@ class RenderPagesTest(unittest.TestCase):
             self.assertGreater(entry["width"], 0)
             self.assertGreater(entry["bytes"], 0)
 
+    def test_empty_pages_list_renders_all(self):
+        receipt = render_pages(Path(self.receipt["output"]), pages=[])
+        self.assertEqual(len(receipt["pages"]), receipt["totalPages"])
+
     def test_renders_selected_pages(self):
         receipt = render_pages(Path(self.receipt["output"]), pages=[1])
         self.assertEqual(len(receipt["pages"]), 1)

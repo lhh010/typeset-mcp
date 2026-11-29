@@ -71,6 +71,14 @@ class ServerRoundTripTest(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertTrue(payload["ok"], payload)
 
+                    estimate = json.loads(
+                        _text(
+                            await session.call_tool("measure_document", {"path": str(markdown)})
+                        )
+                    )
+                    self.assertTrue(estimate["ok"], estimate)
+                    self.assertGreater(estimate["estimatedPages"], 0)
+
                     payload = json.loads(
                         _text(await session.call_tool("typeset_document", {"path": str(markdown)}))
                     )

@@ -280,6 +280,9 @@ def _detect_tables(runs: list[dict]) -> list[dict]:
     rows form columns. Consecutive rows hitting two or more columns form
     one table. Headings (number and title sit close), styled paragraphs,
     and code lines (token starts vary) stay outside by construction.
+    A block also needs at least two rows whose column hits are identical:
+    real table rows share structure, list and paragraph lines do not.
+    Tables with fewer than MIN_COLUMN_HITS rows are not measured.
     """
     if not runs:
         return []
@@ -338,21 +341,27 @@ def _detect_tables(runs: list[dict]) -> list[dict]:
 
     table_rows: list[dict] = []
     for starts, row in zip(candidate_starts, candidate_rows):
-        hits = {cluster_of(x) for x in starts} & column_indexes
+        hits = frozenset({cluster_of(x) for x in starts} & column_indexes)
         if len(hits) >= 2:
-            table_rows.append({"row": row, "columns": len(hits), "yTop": row[0]["yTop"]})
+            table_rows.append(
+                {"row": row, "columns": len(hits), "yTop": row[0]["yTop"], "hits": hits}
+            )
     if not table_rows:
         return []
 
     blocks: list[list[dict]] = []
     block: list[dict] = []
     for entry in table_rows:
-        if block and entry["yTop"] - block[-1]["yTop"] > 80.0:
+        if block and (
+            entry["yTop"] - block[-1]["yTop"] > 80.0
+            or entry["hits"] != block[-1]["hits"]
+        ):
             blocks.append(block)
             block = []
         block.append(entry)
     if block:
         blocks.append(block)
+    blocks = [entries for entries in blocks if len(entries) >= 2]
 
     tables: list[dict] = []
     for entries in blocks:
