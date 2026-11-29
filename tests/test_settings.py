@@ -159,6 +159,18 @@ class RealWorldFixesTest(unittest.TestCase):
             source = Path(receipt["typstSource"]).read_text(encoding="utf-8")
             self.assertIn("images/图片01.png", source)
 
+    def test_footnotes_render_at_page_bottom(self):
+        with scratch() as tmp:
+            markdown = tmp / "doc.md"
+            markdown.write_text(
+                "---\ntitle: 脚注\n---\n\n# 脚注\n\n正文引用脚注[^eq]，另一处引用[^corr]。\n\n[^eq]: 同等贡献。\n[^corr]: 通讯作者。\n",
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            text = PdfReader(receipt["output"]).pages[0].extract_text() or ""
+            self.assertIn("同等贡献", text)
+            self.assertIn("通讯作者", text)
+
     def test_tilde_survives_as_literal(self):
         with scratch() as tmp:
             markdown = tmp / "doc.md"

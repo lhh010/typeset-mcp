@@ -103,6 +103,11 @@ expected type in the message.
 - Punctuation is kept off line starts automatically; no workaround
   needed.
 
+## Footnotes
+
+- Standard Markdown syntax: `[^label]` in the body and a `[^label]: note text` definition anywhere in the document.
+- They render as real page-bottom footnotes; prefer them over inline parentheses for author notes, source remarks, and side evidence.
+
 ## Math
 
 - Inline math `$...$`, block math `$$...$$`. The first math compile
