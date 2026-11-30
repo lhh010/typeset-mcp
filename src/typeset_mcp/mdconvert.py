@@ -31,12 +31,23 @@ HEADING_LINE_RE = re.compile(r"(?m)^= (.+)$")
 MAKE_TITLE_CALL_RE = re.compile(r"(?m)^#doc-make-title\(\)\s*\n?")
 KNOWN_THEMES = ("minimal", "report", "beamer")
 
+_THEME_COLORS = {
+    "blue": ("#247bbf", "#e8f2fc"),
+    "green": ("#2f6d49", "#e8f5ee"),
+    "orange": ("#d9531e", "#fdf0e8"),
+    "purple": ("#6f42c1", "#f3ecfb"),
+    "gray": ("#495057", "#f1f3f5"),
+    "dark": ("#212529", "#e9ecef"),
+}
+
 
 def build_preamble(
     lang: str,
     numbering: bool,
     theme: str = "minimal",
     heading_numbering: bool = True,
+    accent: str = "blue",
+    footer: str = "",
 ) -> str:
     page_numbering = 'numbering: "1"' if numbering else "numbering: none"
     slide_numbering = 'numbering: "1 / 1"' if numbering else "numbering: none"
@@ -44,28 +55,39 @@ def build_preamble(
     heading_rule = (
         'numbering: "1.1"' if heading_numbering and theme != "beamer" else "numbering: none"
     )
+    primary, bg = _THEME_COLORS.get(accent, _THEME_COLORS["blue"])
+    footer_block = ""
+    if footer:
+        footer_block = f"""
+#set page(background: {{
+  place(bottom + center, dy: -0.5cm, text(size: 8pt, fill: luma(140))[{_escape(footer)}])
+}})""" if theme != "beamer" else f"""
+#set page(background: {{
+  place(bottom + left, dx: 1.8cm, dy: -0.4cm, text(size: 10pt, fill: luma(140))[{_escape(footer)}])
+}})"""
     if theme == "beamer":
-        return f"""// ---- typeset-mcp theme: beamer (CJK-first) ----
+        return f"""// ---- typeset-mcp theme: beamer (CJK-first, accent: {accent}) ----
 #set page(paper: "presentation-16-9", margin: (x: 1.8cm, y: 1.5cm), {slide_numbering})
 #set text({language}, size: 18pt, font: ("Times New Roman", "Microsoft YaHei"))
 #set par(justify: false, leading: 1.0em)
 #set heading(numbering: none)
-#show heading.where(level: 1): set text(size: 30pt, weight: 700)
-#show heading.where(level: 2): set text(size: 26pt, weight: 700)
+#show heading.where(level: 1): set text(size: 30pt, weight: 700, fill: rgb("{primary}"))
+#show heading.where(level: 2): set text(size: 26pt, weight: 700, fill: rgb("{primary}"))
 #show heading.where(level: 1): it => {{ pagebreak(weak: true); it }}
 #show heading.where(level: 2): it => {{ pagebreak(weak: true); it }}
-#show raw.where(block: true): set block(fill: luma(245), inset: 10pt, radius: 4pt, width: 100%)
+#show raw.where(block: true): set block(fill: rgb("{bg}"), inset: 10pt, radius: 4pt, width: 100%)
 #show raw.where(block: true): set text(font: ("Consolas", "Microsoft YaHei"), size: 13pt)
-#show raw.where(block: false): set text(font: ("Consolas", "Microsoft YaHei"))
+#show raw.where(block: false): set text(font: ("Consolas", "Microsoft YaHei")){footer_block}
 """
-    return f"""// ---- typeset-mcp theme: {theme} (CJK-first) ----
+    return f"""// ---- typeset-mcp theme: {theme} (CJK-first, accent: {accent}) ----
 #set page(paper: "a4", margin: (x: 2.2cm, y: 2.5cm), {page_numbering})
 #set text({language}, size: 10.5pt, font: ("Times New Roman", "Microsoft YaHei"))
 #set par(justify: true, leading: 0.8em)
 #set heading({heading_rule})
-#show raw.where(block: true): set block(fill: luma(245), inset: 8pt, radius: 4pt, width: 100%)
+#show heading.where(level: 1): set text(fill: rgb("{primary}"))
+#show raw.where(block: true): set block(fill: rgb("{bg}"), inset: 8pt, radius: 4pt, width: 100%)
 #show raw.where(block: true): set text(font: ("Consolas", "Microsoft YaHei"), size: 9pt)
-#show raw.where(block: false): set text(font: ("Consolas", "Microsoft YaHei"))
+#show raw.where(block: false): set text(font: ("Consolas", "Microsoft YaHei")){footer_block}
 """
 
 
@@ -245,6 +267,12 @@ def _constrain_images(body: str, base_dir: Path, theme: str = "minimal") -> str:
         candidate = base_dir / path
         if not candidate.is_file():
             return match.group(0)
+        # prefer the optimized sibling if it exists (imageresize.py output)
+        optimized = candidate.with_suffix(".opt.jpg")
+        if not optimized.is_file():
+            optimized = candidate.with_suffix(".opt.png")
+        if optimized.is_file():
+            candidate = optimized
         info = probe_image(candidate)
         if not info["width"]:
             return match.group(0)
@@ -297,6 +325,10 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     heading_numbering = settings.get("headingNumbering", True)
     if not isinstance(heading_numbering, bool):
         heading_numbering = True
+    accent = settings.get("accent") if isinstance(settings.get("accent"), str) else "blue"
+    if accent not in _THEME_COLORS:
+        accent = "blue"
+    footer = settings.get("footer") if isinstance(settings.get("footer"), str) else ""
     theme = settings.get("theme") if isinstance(settings.get("theme"), str) else None
     if theme not in KNOWN_THEMES:
         theme = "minimal"
@@ -317,7 +349,7 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     heading = HEADING_LINE_RE.search(body)
     heading_text = heading.group(1).strip() if heading else None
     resolved = title if isinstance(title, str) and title else heading_text
-    front = build_preamble(lang, numbering, theme, heading_numbering)
+    front = build_preamble(lang, numbering, theme, heading_numbering, accent, footer)
     if resolved:
         front += _document_block(settings, resolved)
     if base_dir is not None:

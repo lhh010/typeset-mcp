@@ -1,0 +1,119 @@
+"""typeset_project: build multiple Markdown chapters into one PDF book."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import md2typst
+
+from .engine import compile_pdf
+from .errors import TypesetError
+from .imageresize import batch_optimize
+from .mdconvert import build_preamble, _escape, _decode_image_paths, _escape_tildes, _constrain_images
+from .mdlint import _split_frontmatter
+from .publish import _fingerprint
+
+
+def _strip_chapter(text: str):
+    fm, body, _ = _split_frontmatter(text, [])
+    return body, fm if isinstance(fm, dict) else {}
+
+
+def _strip_h1(body: str):
+    match = re.search(r"(?m)^= (.+)$", body)
+    if match and match.start() < 200:
+        return body[: match.start()] + body[match.end() :].lstrip("\n")
+    return body
+
+
+def typeset_project(manifest_path: Path):
+    import yaml
+
+    if not manifest_path.is_file():
+        raise TypesetError("FILE_NOT_FOUND", f"{manifest_path} does not exist")
+    try:
+        config = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    except Exception as error:
+        raise TypesetError("PROJECT_CONFIG_INVALID", f"cannot parse: {error}")
+    if not isinstance(config, dict) or "chapters" not in config:
+        raise TypesetError("PROJECT_CONFIG_INVALID", "must have a 'chapters' list")
+    chapters = config["chapters"]
+    if not isinstance(chapters, list) or not chapters:
+        raise TypesetError("PROJECT_CONFIG_INVALID", "chapters must be non-empty")
+
+    base_dir = manifest_path.parent
+    theme = config.get("theme", "report")
+    lang = config.get("lang", "zh")
+    accent = config.get("accent", "blue")
+    numbering = config.get("numbering", True)
+    heading_numbering = config.get("headingNumbering", True)
+    footer = config.get("footer", "")
+    title = config.get("title", manifest_path.stem)
+    author = config.get("author", "")
+    subtitle = config.get("subtitle")
+    date = str(config.get("date", ""))
+
+    parts = []
+    chapter_info = []
+    for chapter_file in chapters:
+        chapter_path = base_dir / chapter_file
+        if not chapter_path.is_file():
+            raise TypesetError("FILE_NOT_FOUND", f"chapter {chapter_file} not found")
+        text = chapter_path.read_text(encoding="utf-8")
+        body, _fm = _strip_chapter(text)
+        # convert markdown to typst, then strip H1 (chapter title is in cover)
+        typst_body = md2typst.convert(body)
+        typst_body = _strip_h1(typst_body)
+        parts.append(typst_body.strip())
+        chapter_info.append({"file": chapter_file, "chars": len(body)})
+
+    combined = "\n\n".join(parts)
+    optimize_manifest = batch_optimize(base_dir, theme)
+
+    preamble = build_preamble(lang, numbering, theme, heading_numbering, accent, footer)
+    doc_parts = []
+    if title:
+        doc_parts.append("title: [" + _escape(str(title)) + "]")
+    if author:
+        doc_parts.append('author: ("' + _escape(str(author)) + '")')
+    doc_block = ("#set document(" + ", ".join(doc_parts) + ")\n") if doc_parts else ""
+
+    cover = ""
+    if theme in ("report", "beamer") and title:
+        cover_lines = ["#align(center + horizon)["]
+        cover_lines.append("  #text(size: 26pt, weight: 700)[" + _escape(str(title)) + "]")
+        if subtitle:
+            cover_lines.append("  #v(0.8em)")
+            cover_lines.append("  #text(size: 14pt, fill: luma(90))[" + _escape(str(subtitle)) + "]")
+        meta = " * ".join(_escape(str(p)) for p in (author, date) if p)
+        if meta:
+            cover_lines.append("  #v(1.6em)")
+            cover_lines.append("  #text(size: 12pt, fill: luma(100))[" + meta + "]")
+        cover_lines += ["]", "#pagebreak()"]
+        if theme == "report":
+            outline_title = "\u76ee\u5f55" if lang == "zh" else "Contents"
+            cover_lines += ["#outline(title: [" + outline_title + "], depth: 2)", "#pagebreak()"]
+        cover = "\n".join(cover_lines)
+
+    combined = _decode_image_paths(combined, base_dir)
+    combined = _escape_tildes(combined)
+    combined = _constrain_images(combined, base_dir, theme)
+
+    source = preamble + doc_block + cover + "\n" + combined
+
+    typ_path = manifest_path.with_name(manifest_path.stem + ".project.typ")
+    pdf_path = manifest_path.with_name(manifest_path.stem + ".project.pdf")
+    typ_path.write_text(source, encoding="utf-8")
+    receipt = compile_pdf(typ_path, pdf_path, root=base_dir)
+
+    from pypdf import PdfReader
+    pages = len(PdfReader(str(pdf_path)).pages)
+    receipt["manifest"] = str(manifest_path)
+    receipt["typstSource"] = str(typ_path)
+    receipt["pages"] = pages
+    receipt["chapters"] = chapter_info
+    receipt["fingerprint"] = _fingerprint(pdf_path)
+    if optimize_manifest:
+        receipt["optimizedImages"] = optimize_manifest
+    return receipt

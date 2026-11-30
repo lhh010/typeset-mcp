@@ -34,6 +34,8 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "numbering": "bool",
     "headingNumbering": "bool",
     "authorNotes": "map",
+    "accent": "str",
+    "footer": "str",
     "keywords": "list",
     "stylesheet": "str|list",
     "buildDir": "str",

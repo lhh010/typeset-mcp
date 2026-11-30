@@ -18,6 +18,7 @@ from pypdf import PdfReader
 
 from .errors import TypesetError
 from .imagefetch import localize_images
+from .imageresize import batch_optimize
 from .mdconvert import markdown_to_typst, relocate_image_paths
 from .mdlint import validate_markdown
 from .publish import _fingerprint
@@ -113,6 +114,7 @@ def typeset_markdown(path: Path) -> dict:
     settings = {**report.get("config", {}), **frontmatter}
     text = path.read_text(encoding="utf-8")
     text, localized = localize_images(text, path.parent)
+    optimize_manifest = batch_optimize(path.parent, settings.get("theme", "minimal"))
     source = markdown_to_typst(text, settings, base_dir=path.parent)
     typ_path, pdf_path, prefix = _artifact_paths(path, settings)
     if prefix:
@@ -133,4 +135,6 @@ def typeset_markdown(path: Path) -> dict:
         receipt["projectConfig"] = report["projectConfig"]
     if localized:
         receipt["localizedImages"] = localized
+    if optimize_manifest:
+        receipt["optimizedImages"] = optimize_manifest
     return receipt

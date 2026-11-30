@@ -17,6 +17,7 @@ from .guides import list_guides as _list_guides, read_guide as _read_guide
 from .jsonio import json_text
 from .measure import measure_document as _measure_document
 from .mdlint import validate_markdown
+from .project import typeset_project as _typeset_project
 from .publish import publish
 from .render import render_pages as _render_pages
 from .workspace import resolve
@@ -147,6 +148,19 @@ def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> l
         ]
     inline = [Image(path=entry["file"]) for entry in receipt["pages"][:3]]
     return [json_text({"ok": True, **receipt}), *inline]
+
+
+@mcp.tool(title="Build a multi-chapter project into one PDF", annotations=WRITES, structured_output=False)
+@_tool
+def typeset_project(path: str) -> dict:
+    """Build multiple Markdown chapters into a single PDF book.
+
+    Reads a YAML manifest (path) with a chapters list, title, author, and
+    theme settings. Each chapter is a separate .md file; frontmatter and
+    H1 are stripped to avoid duplication. Produces one PDF with cover,
+    outline, and all chapters. Chapters are joined in manifest order.
+    """
+    return _typeset_project(resolve(path))
 
 
 @mcp.tool(title="Publish a built PDF", annotations=WRITES, structured_output=False)
