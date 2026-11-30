@@ -253,7 +253,7 @@ def _constrain_images(body: str, base_dir: Path, theme: str = "minimal") -> str:
         if theme == "beamer":
             limit = min(limit, _beamer_fit_width(info))
         if natural_width > limit:
-            width_value = "100%" if limit >= TEXT_WIDTH_PT else f"{limit}pt"
+            width_value = f"{limit}pt" if limit < TEXT_WIDTH_PT else "100%"
             args = f"width: {width_value}" + (f", {extra}" if extra else "")
             return f'#image("{path}", {args})'
         return match.group(0)

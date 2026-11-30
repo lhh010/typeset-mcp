@@ -520,6 +520,7 @@ def audit_pdf(path: Path) -> dict:
             if (
                 0 < run["size"] < body_size * 0.75
                 and run["yTop"] > height * FOOTNOTE_ZONE
+                and len(run["text"]) >= 3  # skip footnote superscript markers
             ):
                 bottom_small_chars += len(run["text"])
                 if smallest_bottom is None or run["size"] < smallest_bottom[1]:
@@ -649,6 +650,7 @@ def audit_pdf(path: Path) -> dict:
         "errorCount": len(errors),
         "advisoryCount": len(findings) - len(errors),
         "counts": dict(counts),
+        "findingsTruncated": sum(counts.values()) - len(capped),
         "findings": [asdict(f) for f in capped],
         "metrics": {
             "pages": len(reader.pages),

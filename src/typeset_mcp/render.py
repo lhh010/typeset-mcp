@@ -65,6 +65,7 @@ def render_pages(
             }
         )
     document.close()
+    unrendered = requested[MAX_PAGES:]
     return {
         "pdf": str(path),
         "totalPages": total,
@@ -72,4 +73,5 @@ def render_pages(
         "pages": entries,
         "requested": len(requested),
         "omitted": omitted,
+        "unrenderedPages": unrendered,
     }

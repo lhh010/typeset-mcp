@@ -176,6 +176,9 @@ def validate_markdown(path: Path) -> dict:
         "errorCount": len(errors),
         "advisoryCount": len(findings) - len(errors),
         "counts": dict(counts),
+        "findingsTruncated": sum(counts.values()) - sum(
+            1 for f in capped
+        ) if len(capped) < sum(counts.values()) else 0,
         "findings": [asdict(f) for f in capped],
         "frontmatter": frontmatter,
         "config": config,
