@@ -159,6 +159,29 @@ class RealWorldFixesTest(unittest.TestCase):
             source = Path(receipt["typstSource"]).read_text(encoding="utf-8")
             self.assertIn("images/图片01.png", source)
 
+    def test_author_notes_render_as_cover_footnotes(self):
+        with scratch() as tmp:
+            markdown = tmp / "doc.md"
+            markdown.write_text(
+                "---\ntitle: 作者注\ntheme: report\nauthor: 张三, 李四, 王五\nauthorNotes:\n  李四: 同等贡献。\n  王五: 通讯作者。\n---\n\n## 章节\n\n正文。\n",
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            cover = PdfReader(receipt["output"]).pages[0].extract_text() or ""
+            self.assertIn("同等贡献", cover)
+            self.assertIn("通讯作者", cover)
+            self.assertIn("张三", cover)
+
+    def test_unmatched_author_note_is_advisory(self):
+        with scratch() as tmp:
+            markdown = tmp / "doc.md"
+            markdown.write_text(
+                "---\ntitle: 注\nauthor: 张三\nauthorNotes:\n  无此人: 注释\n---\n\n# 注\n\n正文。\n",
+                encoding="utf-8",
+            )
+            report = validate_markdown(markdown)
+            self.assertIn("AUTHOR_NOTE_UNMATCHED", report["counts"])
+
     def test_footnotes_render_at_page_bottom(self):
         with scratch() as tmp:
             markdown = tmp / "doc.md"

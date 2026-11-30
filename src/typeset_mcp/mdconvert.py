@@ -70,7 +70,11 @@ def build_preamble(
 
 
 def _escape(value: str) -> str:
-    return value.replace("\\", "\\\\").replace('"', '\\"')
+    return (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("@", "\\@")
+    )
 
 
 def _document_block(settings: dict, title: str | None) -> str:
@@ -92,9 +96,23 @@ def _document_block(settings: dict, title: str | None) -> str:
     return "#set document(" + ", ".join(parts) + ")\n"
 
 
-def _cover_block(title, subtitle, author, date, sizes=(26, 14, 12)) -> str:
+def _cover_block(title, subtitle, author, date, sizes=(26, 14, 12), author_notes=None) -> str:
+    notes = author_notes if isinstance(author_notes, dict) else {}
     if isinstance(author, list):
-        author = ", ".join(str(part) for part in author)
+        names = [str(part).strip() for part in author]
+    elif isinstance(author, str):
+        names = [part.strip() for part in author.split(",")]
+    else:
+        names = []
+    rendered = []
+    for name in names:
+        clean = name.strip()
+        if clean and clean in notes:
+            note = str(notes[clean]).strip()
+            rendered.append(f"{_escape(clean)}#footnote[{_escape(note)}]")
+        elif clean:
+            rendered.append(_escape(clean))
+    author = ", ".join(rendered)
     title_size, subtitle_size, meta_size = sizes
     lines = [
         "#align(center + horizon)[",
@@ -105,7 +123,8 @@ def _cover_block(title, subtitle, author, date, sizes=(26, 14, 12)) -> str:
         lines.append(
             f'  #text(size: {subtitle_size}pt, fill: luma(90))[{_escape(str(subtitle))}]'
         )
-    meta = " \u00b7 ".join(_escape(str(part)) for part in (author, date) if part)
+    date_text = _escape(str(date)) if date else ""
+    meta = " \u00b7 ".join(part for part in (author, date_text) if part)
     if meta:
         lines.append("  #v(1.6em)")
         lines.append(f"  #text(size: {meta_size}pt, fill: luma(100))[{meta}]")
@@ -314,7 +333,13 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
             date = str(settings["date"]) if settings.get("date") else ""
             outline_title = "目录" if lang == "zh" else "Contents"
             cover = (
-                _cover_block(resolved, subtitle, author, date)
+                _cover_block(
+                    resolved,
+                    subtitle,
+                    author,
+                    date,
+                    author_notes=settings.get("authorNotes"),
+                )
                 + f"\n#outline(title: [{outline_title}], depth: 2)\n#pagebreak()\n"
             )
         return front + "\n" + cover + "\n" + body
@@ -325,7 +350,14 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
             subtitle = str(settings["subtitle"]) if settings.get("subtitle") else None
             author = settings.get("author") if settings.get("author") else ""
             date = str(settings["date"]) if settings.get("date") else ""
-            cover = _cover_block(resolved, subtitle, author, date, sizes=(32, 18, 14))
+            cover = _cover_block(
+                resolved,
+                subtitle,
+                author,
+                date,
+                sizes=(32, 18, 14),
+                author_notes=settings.get("authorNotes"),
+            )
         return front + "\n" + cover + "\n" + body
     body = _promote_headings(body)
     heading = HEADING_LINE_RE.search(body)

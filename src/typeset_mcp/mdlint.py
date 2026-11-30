@@ -33,6 +33,7 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "theme": "str",
     "numbering": "bool",
     "headingNumbering": "bool",
+    "authorNotes": "map",
     "keywords": "list",
     "stylesheet": "str|list",
     "buildDir": "str",
@@ -237,6 +238,7 @@ def _check_frontmatter(frontmatter: dict, findings: list[Finding]) -> None:
             "str|list": lambda v: isinstance(v, (str, list)),
             "str|date": lambda v: isinstance(v, (str, datetime.date, datetime.datetime)),
             "bool": lambda v: isinstance(v, bool),
+            "map": lambda v: isinstance(v, dict),
             "list": lambda v: isinstance(v, list),
         }
         if not checks[spec](value):
@@ -249,6 +251,26 @@ def _check_frontmatter(frontmatter: dict, findings: list[Finding]) -> None:
                     "",
                 )
             )
+    notes = frontmatter.get("authorNotes")
+    if isinstance(notes, dict) and frontmatter.get("author"):
+        raw_authors = frontmatter["author"]
+        if isinstance(raw_authors, str):
+            known_names = {part.strip() for part in raw_authors.split(",")}
+        elif isinstance(raw_authors, list):
+            known_names = {str(part).strip() for part in raw_authors}
+        else:
+            known_names = set()
+        for key in notes:
+            if str(key).strip() not in known_names:
+                findings.append(
+                    Finding(
+                        "AUTHOR_NOTE_UNMATCHED",
+                        "advisory",
+                        1,
+                        f"authorNotes key '{key}' matches no author in the author list",
+                        "",
+                    )
+                )
     theme = frontmatter.get("theme")
     if isinstance(theme, str) and theme not in KNOWN_THEMES:
         findings.append(
