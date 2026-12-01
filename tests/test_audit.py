@@ -7,6 +7,8 @@ from typing import Iterator
 from typeset_mcp.audit import audit_pdf, inspect_pdf
 from typeset_mcp.engine import compile_pdf, set_cache_dir, typeset_markdown
 
+from cjkskip import skip_if_no_cjk
+
 FIXTURES = Path(__file__).parent / "fixtures"
 REPO = Path(__file__).resolve().parents[1]
 SCRATCH = REPO / ".tmp"
@@ -19,6 +21,7 @@ def scratch() -> Iterator[Path]:
         yield Path(name)
 
 
+@skip_if_no_cjk
 class AuditTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -90,6 +93,7 @@ OVERFLOW_SOURCE = (
 )
 
 
+@skip_if_no_cjk
 class ContrastAndGeometryTest(unittest.TestCase):
     def setUp(self):
         set_cache_dir(REPO / ".typst" / "cache")

@@ -15,6 +15,8 @@ from typeset_mcp.mdlint import validate_markdown
 from typeset_mcp.template import create_project
 from typeset_mcp.convertfigs import convert_figures
 
+from cjkskip import skip_if_no_cjk
+
 REPO = Path(__file__).resolve().parents[1]
 SCRATCH = REPO / ".tmp"
 
@@ -84,6 +86,7 @@ class BigDelimiterTest(unittest.TestCase):
         self.assertNotIn("\\Big\\lceil", fixed)
 
 
+@skip_if_no_cjk
 class HomeworkThemeTest(unittest.TestCase):
     def setUp(self):
         set_cache_dir(REPO / ".typst" / "cache")

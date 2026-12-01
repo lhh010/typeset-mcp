@@ -10,6 +10,8 @@ from typeset_mcp.engine import set_cache_dir, typeset_markdown
 from typeset_mcp.imageresize import batch_optimize, optimize_image
 from typeset_mcp.project import typeset_project
 
+from cjkskip import skip_if_no_cjk
+
 FIXTURES = Path(__file__).parent / "fixtures"
 REPO = Path(__file__).resolve().parents[1]
 SCRATCH = REPO / ".tmp"
@@ -71,6 +73,7 @@ class ThemeAccentTest(unittest.TestCase):
             self.assertIn("place(bottom", source)
 
 
+@skip_if_no_cjk
 class ProjectTest(unittest.TestCase):
     def setUp(self):
         set_cache_dir(REPO / ".typst" / "cache")

@@ -9,6 +9,8 @@ from pypdf import PdfReader
 
 from typeset_mcp.audit import audit_pdf
 from typeset_mcp.engine import set_cache_dir, typeset_markdown
+
+from cjkskip import skip_if_no_cjk
 from typeset_mcp.errors import TypesetError
 from typeset_mcp.mdlint import validate_markdown
 from typeset_mcp.publish import publish
@@ -59,6 +61,7 @@ class StylesheetTest(unittest.TestCase):
             self.assertEqual(context.exception.code, "VALIDATION_FAILED")
 
 
+@skip_if_no_cjk
 class ProjectConfigTest(unittest.TestCase):
     def setUp(self):
         set_cache_dir(REPO / ".typst" / "cache")
@@ -139,6 +142,7 @@ class ReceiptContractTest(unittest.TestCase):
             self.assertTrue(report["ok"], report["counts"])
 
 
+@skip_if_no_cjk
 class RealWorldFixesTest(unittest.TestCase):
     """Fixes driven by the round-2 field test (Chinese paths, tildes, beamer)."""
 

@@ -9,6 +9,8 @@ from pypdf import PdfReader
 from typeset_mcp.audit import audit_pdf, inspect_pdf
 from typeset_mcp.engine import set_cache_dir, typeset_markdown
 
+from cjkskip import skip_if_no_cjk
+
 FIXTURES = Path(__file__).parent / "fixtures"
 REPO = Path(__file__).resolve().parents[1]
 SCRATCH = REPO / ".tmp"
@@ -21,6 +23,7 @@ def scratch() -> Iterator[Path]:
         yield Path(name)
 
 
+@skip_if_no_cjk
 class ThemeTest(unittest.TestCase):
     def setUp(self):
         set_cache_dir(REPO / ".typst" / "cache")
