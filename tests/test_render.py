@@ -24,6 +24,7 @@ class RenderPagesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         set_cache_dir(REPO / ".typst" / "cache")
+        SCRATCH.mkdir(exist_ok=True)
         holder = tempfile.TemporaryDirectory(dir=SCRATCH)
         cls.addClassCleanup(holder.cleanup)
         directory = Path(holder.name)
