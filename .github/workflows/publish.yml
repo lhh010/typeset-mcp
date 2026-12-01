@@ -8,23 +8,22 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
-  environment: pypi
-  permissions:
-    # REQUIRED: allow the job to create an OIDC token
-    id-token: write
-  steps:
-    - uses: actions/checkout@v4
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
 
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: "3.13"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
 
-    - name: Install uv
-      uses: astral-sh/setup-uv@v5
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
 
-    - name: Build
-      run: uv build
+      - name: Build
+        run: uv build
 
-    - name: Publish
-      uses: pypa/gh-action-pypi-publish@release/v1
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@release/v1
