@@ -89,19 +89,19 @@ def build_preamble(
 """
         return f"""// ---- typeset-mcp theme: homework (CJK-first, accent: {accent}) ----
 #set page(paper: "a4", margin: (x: 2cm, y: 2cm), {page_numbering})
-#set text({language}, size: 10.5pt, font: ("Times New Roman", "Microsoft YaHei"))
+#set text({language}, size: 10.5pt, font: ("Times New Roman", "Liberation Serif", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei"))
 #set par(justify: true, leading: 0.8em)
 #set heading({heading_rule})
 #show heading.where(level: 1): set text(size: 13pt, weight: 700, fill: rgb("{primary}"))
 #show heading.where(level: 2): set text(size: 12pt, weight: 600, fill: luma(60))
 #show raw.where(block: true): set block(fill: rgb("{bg}"), inset: 8pt, radius: 4pt, width: 100%)
-#show raw.where(block: true): set text(font: ("Consolas", "Microsoft YaHei"), size: 9pt)
-#show raw.where(block: false): set text(font: ("Consolas", "Microsoft YaHei")){footer_block}
+#show raw.where(block: true): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei"), size: 9pt)
+#show raw.where(block: false): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei")){footer_block}
 {header}"""
     if theme == "beamer":
         return f"""// ---- typeset-mcp theme: beamer (CJK-first, accent: {accent}) ----
 #set page(paper: "presentation-16-9", margin: (x: 1.8cm, y: 1.5cm), {slide_numbering})
-#set text({language}, size: 18pt, font: ("Times New Roman", "Microsoft YaHei"))
+#set text({language}, size: 18pt, font: ("Times New Roman", "Liberation Serif", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei"))
 #set par(justify: false, leading: 1.0em)
 #set heading(numbering: none)
 #show heading.where(level: 1): set text(size: 30pt, weight: 700, fill: rgb("{primary}"))
@@ -109,18 +109,18 @@ def build_preamble(
 #show heading.where(level: 1): it => {{ pagebreak(weak: true); it }}
 #show heading.where(level: 2): it => {{ pagebreak(weak: true); it }}
 #show raw.where(block: true): set block(fill: rgb("{bg}"), inset: 10pt, radius: 4pt, width: 100%)
-#show raw.where(block: true): set text(font: ("Consolas", "Microsoft YaHei"), size: 13pt)
-#show raw.where(block: false): set text(font: ("Consolas", "Microsoft YaHei")){footer_block}
+#show raw.where(block: true): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei"), size: 13pt)
+#show raw.where(block: false): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei")){footer_block}
 """
     return f"""// ---- typeset-mcp theme: {theme} (CJK-first, accent: {accent}) ----
 #set page(paper: "a4", margin: (x: 2.2cm, y: 2.5cm), {page_numbering})
-#set text({language}, size: 10.5pt, font: ("Times New Roman", "Microsoft YaHei"))
+#set text({language}, size: 10.5pt, font: ("Times New Roman", "Liberation Serif", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei"))
 #set par(justify: true, leading: 0.8em)
 #set heading({heading_rule})
 #show heading.where(level: 1): set text(fill: rgb("{primary}"))
 #show raw.where(block: true): set block(fill: rgb("{bg}"), inset: 8pt, radius: 4pt, width: 100%)
-#show raw.where(block: true): set text(font: ("Consolas", "Microsoft YaHei"), size: 9pt)
-#show raw.where(block: false): set text(font: ("Consolas", "Microsoft YaHei")){footer_block}
+#show raw.where(block: true): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei"), size: 9pt)
+#show raw.where(block: false): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei")){footer_block}
 """
 
 

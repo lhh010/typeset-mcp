@@ -55,7 +55,7 @@ jobs:
           "
 
       - name: Create test directories
-        run: mkdir -p .tmp .typst/cache
+        run: python -c "from pathlib import Path; Path('.tmp').mkdir(exist_ok=True); Path('.typst/cache').mkdir(parents=True, exist_ok=True)"
 
       - name: Run tests
         run: python -X utf8 -m unittest discover -s tests -v 2>&1
