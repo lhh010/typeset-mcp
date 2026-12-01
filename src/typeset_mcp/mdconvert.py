@@ -23,13 +23,21 @@ from .imageinfo import probe_image
 from .layout import (
     BEAMER_MARGIN_Y_PT,
     BEAMER_PAGE_HEIGHT_PT,
+    BEAMER_TEXT_WIDTH_PT,
+    MARGIN_Y_PT,
+    PAGE_HEIGHT_PT,
+    PAGE_WIDTH_PT,
     TEXT_WIDTH_PT,
 )
 
-IMAGE_CALL_RE = re.compile(r'#image\(\s*"([^"]+)"\s*(?:,\s*([^)]*))?\)')
+IMAGE_CALL_RE = re.compile(r'#image\(\s*"([^"\n]+)"\s*(?:,\s*((?:[^(\)"\n]|"(?:\\.|[^"\\])*")*))?\)')
+# Skip quoted alt text when scanning the converter's named arguments.
+IMAGE_DIMENSION_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|\b(width|height):\s*(\d+(?:\.\d+)?)(%|pt|mm|cm|in|em)(?![\w.])'
+)
 HEADING_LINE_RE = re.compile(r"(?m)^= (.+)$")
 MAKE_TITLE_CALL_RE = re.compile(r"(?m)^#doc-make-title\(\)\s*\n?")
-KNOWN_THEMES = ("minimal", "report", "beamer")
+KNOWN_THEMES = ("minimal", "report", "beamer", "homework")
 
 _THEME_COLORS = {
     "blue": ("#247bbf", "#e8f2fc"),
@@ -48,6 +56,8 @@ def build_preamble(
     heading_numbering: bool = True,
     accent: str = "blue",
     footer: str = "",
+    title: str = "",
+    author: str = "",
 ) -> str:
     page_numbering = 'numbering: "1"' if numbering else "numbering: none"
     slide_numbering = 'numbering: "1 / 1"' if numbering else "numbering: none"
@@ -65,6 +75,29 @@ def build_preamble(
 #set page(background: {{
   place(bottom + left, dx: 1.8cm, dy: -0.4cm, text(size: 10pt, fill: luma(140))[{_escape(footer)}])
 }})"""
+    if theme == "homework":
+        # compact: no cover page, info header, straight into content
+        header = ""
+        if title:
+            header = f"""#block(fill: rgb("{bg}"), inset: 10pt, radius: 4pt, width: 100%, breakable: true)[
+  #text(size: 14pt, weight: 700, fill: rgb("{primary}"))[{_escape(str(title))}]
+  #if "{_escape(str(author))}" != "" [
+    #text(size: 10pt, fill: luma(80))[{_escape(str(author))}]
+  ]
+]
+#v(0.8em)
+"""
+        return f"""// ---- typeset-mcp theme: homework (CJK-first, accent: {accent}) ----
+#set page(paper: "a4", margin: (x: 2cm, y: 2cm), {page_numbering})
+#set text({language}, size: 10.5pt, font: ("Times New Roman", "Microsoft YaHei"))
+#set par(justify: true, leading: 0.8em)
+#set heading({heading_rule})
+#show heading.where(level: 1): set text(size: 13pt, weight: 700, fill: rgb("{primary}"))
+#show heading.where(level: 2): set text(size: 12pt, weight: 600, fill: luma(60))
+#show raw.where(block: true): set block(fill: rgb("{bg}"), inset: 8pt, radius: 4pt, width: 100%)
+#show raw.where(block: true): set text(font: ("Consolas", "Microsoft YaHei"), size: 9pt)
+#show raw.where(block: false): set text(font: ("Consolas", "Microsoft YaHei")){footer_block}
+{header}"""
     if theme == "beamer":
         return f"""// ---- typeset-mcp theme: beamer (CJK-first, accent: {accent}) ----
 #set page(paper: "presentation-16-9", margin: (x: 1.8cm, y: 1.5cm), {slide_numbering})
@@ -191,11 +224,51 @@ def _decode_image_paths(body: str, base_dir: Path | None) -> str:
         decoded = urllib.parse.unquote(path)
         if decoded == path:
             return match.group(0)
+        # absolute paths (decoded from %3A%5C... etc.) check existence directly
+        if re.match(r"^(?:[A-Za-z]:[\\/]|/)", decoded):
+            if Path(decoded.replace("\\", "/")).is_file():
+                return f'#image("{decoded}"'
+            return match.group(0)
         if base_dir is not None and not (base_dir / decoded).is_file():
             return match.group(0)
         return f'#image("{decoded}"'
 
     return re.sub(r'#image\("([^"]+)"', replace, body)
+
+
+BIG_DELIMS_RE = re.compile(r"\\Big[lr]?[\\\[\]()|\\lceil\\lfloor\\langle\\lvert\\lVert]")
+
+
+def _fix_big_delimiters(body: str) -> str:
+    """Replace unsupported \\Big+delim combos with \\left/\\right pairs.
+
+    mitex cannot compile \\Big\\lceil or \\Big\\lfloor; LaTeX papers use them
+    freely. This pass converts the known-bad patterns to the equivalent
+    \\left/\\right form that mitex handles correctly.
+    """
+    replacements = {
+        r"\Big\lceil": r"\left\lceil",
+        r"\Big\rfloor": r"\right\rfloor",
+        r"\Big\lfloor": r"\left\lfloor",
+        r"\Big\rceil": r"\right\rceil",
+        r"\Big\langle": r"\left\langle",
+        r"\Big\rangle": r"\right\rangle",
+        r"\Big\lvert": r"\left\lvert",
+        r"\Big\rvert": r"\right\rvert",
+        r"\Big\lVert": r"\left\lVert",
+        r"\Big\rVert": r"\right\rVert",
+        r"\Bigl\lceil": r"\left\lceil",
+        r"\Bigr\rceil": r"\right\rceil",
+        r"\Bigl\lfloor": r"\left\lfloor",
+        r"\Bigr\rfloor": r"\right\rfloor",
+        r"\big\lceil": r"\left\lceil",
+        r"\big\rfloor": r"\right\rfloor",
+        r"\big\lfloor": r"\left\lfloor",
+        r"\big\rceil": r"\right\rceil",
+    }
+    for old, new in replacements.items():
+        body = body.replace(old, new)
+    return body
 
 
 def _escape_tildes(body: str) -> str:
@@ -228,13 +301,12 @@ def _escape_tildes(body: str) -> str:
     return "\n".join(out)
 
 
-def _beamer_fit_width(info: dict) -> float:
-    """Width that keeps a beamer image inside the slide body height."""
-    if not info["height"]:
-        return TEXT_WIDTH_PT
-    usable_height = (BEAMER_PAGE_HEIGHT_PT - 2 * BEAMER_MARGIN_Y_PT) * 0.82
-    aspect = info["width"] / info["height"]
-    return round(usable_height * aspect, 1)
+def _image_area(theme: str) -> tuple[float, float]:
+    if theme == "beamer":
+        return BEAMER_TEXT_WIDTH_PT, (BEAMER_PAGE_HEIGHT_PT - 2 * BEAMER_MARGIN_Y_PT) * 0.82
+    if theme == "homework":
+        return PAGE_WIDTH_PT - 4 * 72 / 2.54, PAGE_HEIGHT_PT - 4 * 72 / 2.54
+    return TEXT_WIDTH_PT, PAGE_HEIGHT_PT - 2 * MARGIN_Y_PT
 
 
 def relocate_image_paths(source: str, prefix: str) -> str:
@@ -252,41 +324,77 @@ def relocate_image_paths(source: str, prefix: str) -> str:
 
 
 def _constrain_images(body: str, base_dir: Path, theme: str = "minimal") -> str:
-    """Oversized images gain a width that fits the page.
-
-    Portrait themes cap at the text width (width: 100%); beamer also keeps
-    the image inside the slide body height (width in pt).
-    """
+    """Preserve requested sizes within the page and fit unsized images at 96 dpi."""
+    body_width, body_height = _image_area(theme)
 
     def replace(match) -> str:
-        path, extra = match.group(1), (match.group(2) or "").strip()
-        if (extra and "width" in extra) or re.match(
-            r"^(https?://|data:)", path, re.IGNORECASE
-        ):
+        raw_path, extra = match.group(1), (match.group(2) or "").strip()
+        if re.match(r"^(https?://|data:)", raw_path, re.IGNORECASE):
             return match.group(0)
+        # Absolute path: resolve and rewrite to a Typst-accessible form
+        is_absolute = bool(re.match(r"^(?:[A-Za-z]:[\\/]|/)", raw_path))
+        if is_absolute:
+            resolved = Path(raw_path.replace("\\", "/")).resolve()
+            if not resolved.is_file():
+                return match.group(0)
+            # inside base_dir: rewrite as relative
+            try:
+                path = str(resolved.relative_to(base_dir.resolve())).replace("\\", "/")
+            except ValueError:
+                # outside base_dir: copy to .typeset-assets like remote images
+                import hashlib, shutil
+                assets = base_dir / ".typeset-assets"
+                assets.mkdir(exist_ok=True)
+                digest = hashlib.sha256(str(resolved).encode()).hexdigest()[:16]
+                target = assets / (digest + resolved.suffix)
+                if not target.exists():
+                    shutil.copy2(resolved, target)
+                path = f".typeset-assets/{target.name}"
+        else:
+            path = raw_path
         candidate = base_dir / path
         if not candidate.is_file():
             return match.group(0)
-        # prefer the optimized sibling if it exists (imageresize.py output)
-        optimized = candidate.with_suffix(".opt.jpg")
-        if not optimized.is_file():
-            optimized = candidate.with_suffix(".opt.png")
-        if optimized.is_file():
-            candidate = optimized
         info = probe_image(candidate)
-        if not info["width"]:
+        if not info["width"] or not info["height"]:
             return match.group(0)
-        natural_width = info["width"] * 72.0 / 96.0
-        limit = TEXT_WIDTH_PT
-        if theme == "beamer":
-            limit = min(limit, _beamer_fit_width(info))
-        if natural_width > limit:
-            width_value = f"{limit}pt" if limit < TEXT_WIDTH_PT else "100%"
-            args = f"width: {width_value}" + (f", {extra}" if extra else "")
-            return f'#image("{path}", {args})'
-        return match.group(0)
+        aspect = info["width"] / info["height"]
+        max_width = min(body_width, body_height * aspect)
+        max_height = min(body_height, body_width / aspect)
+        axes = {m[1] for m in IMAGE_DIMENSION_RE.finditer(extra) if m[1]}
+        if axes:
+            def cap(m):
+                axis, value, unit = m.groups()
+                if axis is None:
+                    return m[0]
+                extent = body_width if axis == "width" else body_height
+                limit = max_width if axis == "width" else max_height
+                if unit == "%":
+                    ratio = min(float(value), limit * 100 / extent)
+                    return f"{axis}: {ratio:g}%"
+                if unit == "em":
+                    return f"{axis}: calc.min(({value}em).to-absolute(), {limit:.2f}pt)"
+                points = float(value) * {"pt": 1, "mm": 72/25.4, "cm": 72/2.54, "in": 72}[unit]
+                return m[0] if points <= limit else f"{axis}: {limit:.2f}pt"
 
-    return IMAGE_CALL_RE.sub(replace, body)
+            args = IMAGE_DIMENSION_RE.sub(cap, extra)
+            if len(axes) == 2:
+                args += ', fit: "contain"'
+        else:
+            width = min(info["width"] * 0.75, max_width)
+            size = "100%" if width == body_width else f"{width:.2f}pt"
+            args = f"width: {size}" + (f", {extra}" if extra else "")
+        call = f'#image("{path}", {args})'
+        return f"#context [{call}]" if ".to-absolute()" in args else call
+
+    def fit_line(line: str) -> str:
+        # A Markdown paragraph containing a row of figures should wrap as
+        # individual, indivisible inline boxes. Typst images alone are blocks.
+        if line.count("#image(") >= 2 and not IMAGE_CALL_RE.sub("", line).strip():
+            return IMAGE_CALL_RE.sub(lambda m: f"#box[{replace(m)}]", line)
+        return IMAGE_CALL_RE.sub(replace, line)
+
+    return "\n".join(fit_line(line) if "#image(" in line else line for line in body.split("\n"))
 
 
 def _strip_leading_heading(body: str, title: str) -> str:
@@ -341,6 +449,7 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     # stay, inert and reusable by custom stylesheets).
     body = MAKE_TITLE_CALL_RE.sub("", body)
     body = _decode_image_paths(body, Path(base_dir) if base_dir else None)
+    body = _fix_big_delimiters(body)
     body = _escape_tildes(body)
     if base_dir is not None:
         body = _constrain_images(body, Path(base_dir), theme)
@@ -349,11 +458,28 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     heading = HEADING_LINE_RE.search(body)
     heading_text = heading.group(1).strip() if heading else None
     resolved = title if isinstance(title, str) and title else heading_text
-    front = build_preamble(lang, numbering, theme, heading_numbering, accent, footer)
+    front = build_preamble(
+        lang,
+        numbering,
+        theme,
+        heading_numbering,
+        accent,
+        footer,
+        str(resolved or ""),
+        str(settings.get("author") or ""),
+    )
     if resolved:
         front += _document_block(settings, resolved)
     if base_dir is not None:
         front += _inline_stylesheets(settings, Path(base_dir))
+
+    if theme == "homework":
+        # no cover page, no outline; title is rendered as a header block in preamble
+        body = _promote_headings(body)
+        heading = HEADING_LINE_RE.search(body)
+        if isinstance(title, str) and title and not heading:
+            body = f"= {title}\n\n" + body
+        return front + "\n" + body
 
     if theme == "report":
         cover = ""

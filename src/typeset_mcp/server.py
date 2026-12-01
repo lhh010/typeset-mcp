@@ -17,7 +17,9 @@ from .guides import list_guides as _list_guides, read_guide as _read_guide
 from .jsonio import json_text
 from .measure import measure_document as _measure_document
 from .mdlint import validate_markdown
+from .convertfigs import convert_figures as _convert_figures
 from .project import typeset_project as _typeset_project
+from .template import create_project as _create_project
 from .publish import publish
 from .render import render_pages as _render_pages
 from .workspace import resolve
@@ -148,6 +150,32 @@ def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> l
         ]
     inline = [Image(path=entry["file"]) for entry in receipt["pages"][:3]]
     return [json_text({"ok": True, **receipt}), *inline]
+
+
+@mcp.tool(title="Create a project from a template", annotations=WRITES, structured_output=False)
+@_tool
+def create_project(path: str, template: str = "report") -> dict:
+    """Scaffold a new project from a named template.
+
+    Available templates: report (multi-chapter book with cover and outline),
+    homework (compact answer sheet with student info header, no cover page),
+    slides (beamer presentation). Creates a manifest (book.yaml/project.yaml)
+    plus chapter files; call typeset_project on the manifest after editing.
+    """
+    return _create_project(resolve(path), template)
+
+
+@mcp.tool(title="Convert PDF figures to PNG", annotations=WRITES, structured_output=False)
+@_tool
+def convert_figures(path: str, dpi: int = 200) -> dict:
+    """Batch-convert PDF vector figures in a directory to PNG siblings.
+
+    LaTeX papers typically reference PDF vector figures that cannot be
+    embedded directly. Run this on the figure directory before typesetting;
+    the output PNGs land beside the originals and markdown image references
+    are rewritten from .pdf to .png automatically.
+    """
+    return _convert_figures(resolve(path), dpi)
 
 
 @mcp.tool(title="Build a multi-chapter project into one PDF", annotations=WRITES, structured_output=False)

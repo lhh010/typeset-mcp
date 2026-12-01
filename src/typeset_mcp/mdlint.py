@@ -40,7 +40,7 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "stylesheet": "str|list",
     "buildDir": "str",
 }
-KNOWN_THEMES = ("minimal", "report", "beamer")
+KNOWN_THEMES = ("minimal", "report", "beamer", "homework")
 
 FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
@@ -127,7 +127,7 @@ def validate_markdown(path: Path) -> dict:
         _check_path_settings(config, path.parent, findings)
     stats = _check_structure(body, base, path.parent, findings)
     if (
-        frontmatter.get("theme") in ("report", "beamer")
+        frontmatter.get("theme") in ("report", "beamer", "homework")
         and not stats.get("h1")
         and not frontmatter.get("title")
     ):
@@ -154,6 +154,32 @@ def validate_markdown(path: Path) -> dict:
                 "Set headingNumbering: false when section titles already include numbers.",
             )
         )
+    # setext heading trap: a bare = or - line after text creates an H1/H2
+    prev_line = ""
+    for index, line in enumerate(body.splitlines(), start=1):
+        stripped = line.strip()
+        if stripped == "=" and prev_line.strip():
+            findings.append(
+                Finding(
+                    "SETEXT_H1_TRAP",
+                    "error",
+                    base + index - 1,
+                    f"a bare '=' line after '{prev_line.strip()[:40]}' creates a level-1 heading",
+                    "Remove the '=' line or indent it; use ATX '#' headings instead.",
+                )
+            )
+        elif stripped == "-" and prev_line.strip() and not prev_line.strip().startswith("#"):
+            findings.append(
+                Finding(
+                    "SETEXT_H2_TRAP",
+                    "advisory",
+                    base + index - 1,
+                    f"a bare '-' line after '{prev_line.strip()[:40]}' creates a level-2 heading",
+                    "Use '---' (3+) for a thematic break, or indent the '-' line.",
+                )
+            )
+        prev_line = line if line.strip() else ""
+
     if not stats.get("h1") and not frontmatter.get("title") and body.strip():
         findings.append(
             Finding(
@@ -411,6 +437,19 @@ def _check_structure(
         for image_match in IMAGE_RE.finditer(line):
             images += 1
             target = image_match.group(1)
+            # absolute paths (Windows/Unix) are checked directly
+            if re.match(r"^(?:[A-Za-z]:[\\/]|/)", target):
+                if not Path(target.replace("\\", "/")).is_file():
+                    findings.append(
+                        Finding(
+                            "MISSING_IMAGE",
+                            "error",
+                            lineno,
+                            f"absolute-path image '{target[:60]}' does not exist",
+                            "Fix the path or add the file.",
+                        )
+                    )
+                continue
             if _is_remote(target):
                 if target.lower().startswith("http"):
                     findings.append(

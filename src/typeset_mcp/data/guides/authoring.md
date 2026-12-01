@@ -45,9 +45,14 @@ expected type in the message.
 - Reference images by path relative to the Markdown file;
   `validate_document` checks they exist before anything is built.
 - Supported formats: png, jpg, gif, webp, svg.
-- Images wider than the text area at natural size are auto-constrained
-  to the text width (`OVERSIZED_IMAGE` advises shipping a pre-scaled
-  file for crisp print).
+- Carry the intended display width into Markdown, e.g.
+  `![Project icon](icon.png){width=15%}`. A 1024 px icon and a 1024 px
+  screenshot can need very different sizes. During LaTeX conversion,
+  multiply the local image width by its enclosing minipage fraction.
+  Keep images on the same Markdown line to lay them out side by side.
+- Unsized raster images use a 96 dpi natural size within the theme's
+  text width and height. Tall diagrams keep their aspect ratio and
+  move to a new page when needed.
 - Remote `https://` images work: the build localizes them into
   `.typeset-assets/` on the next `typeset_document` call (network
   needed once, then cached). Private, loopback, and link-local
