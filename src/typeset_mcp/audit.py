@@ -525,6 +525,9 @@ def audit_pdf(path: Path) -> dict:
                 bottom_small_chars += len(run["text"])
                 if smallest_bottom is None or run["size"] < smallest_bottom[1]:
                     smallest_bottom = (number, run["size"])
+        # Keep one entry per physical page, including pages without text.
+        page_tables = _detect_tables(runs)
+        all_page_tables.append(page_tables)
         if not runs:
             findings.append(
                 PdfFinding(
@@ -536,8 +539,6 @@ def audit_pdf(path: Path) -> dict:
                 )
             )
             continue
-        page_tables = _detect_tables(runs)
-        all_page_tables.append(page_tables)
         if page_tables and len(table_geometry) < 8:
             table_geometry.append({"page": number, "tables": page_tables[:6]})
         text_area_edge = width - MARGIN_X_PT

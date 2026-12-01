@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from pypdf import PdfReader, PdfWriter
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -123,8 +124,27 @@ class ContrastAndGeometryTest(unittest.TestCase):
             '#set text(lang: "zh", size: 10.5pt, font: ("Times New Roman", "Microsoft YaHei"))\n'
             f"#table(columns: 2, [name], [value], {rows})\n"
         )
-        report = self._audit_source(source, "split.typ")
-        self.assertIn("TABLE_SPLIT_ACROSS_PAGES", report["counts"], report["counts"])
+        with scratch() as tmp:
+            typ = tmp / "split.typ"
+            typ.write_text(source, encoding="utf-8")
+            pdf = tmp / "split.pdf"
+            compile_pdf(typ, pdf)
+            pages = PdfReader(pdf).pages
+            for order, expected in [((0, 1), [1]), ((0, None, 1), []), ((None, 0, 1), [2])]:
+                with self.subTest(order=order):
+                    writer = PdfWriter()
+                    for index in order:
+                        if index is None:
+                            writer.add_blank_page(width=pages[0].mediabox.width, height=pages[0].mediabox.height)
+                        else:
+                            writer.add_page(pages[index])
+                    sample = tmp / "sample.pdf"
+                    writer.write(sample)
+                    findings = audit_pdf(sample)["findings"]
+                    self.assertEqual(
+                        [f["page"] for f in findings if f["code"] == "TABLE_SPLIT_ACROSS_PAGES"],
+                        expected,
+                    )
 
     def test_internal_links_are_counted(self):
         with scratch() as tmp:
