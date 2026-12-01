@@ -1,0 +1,52 @@
+{
+  "base_sha": "e37622f3b915e7e0d6251f6d18f9b04bda2f11b5",
+  "head_sha": "e37622f3b915e7e0d6251f6d18f9b04bda2f11b5",
+  "rule_version": "error-contracts-v1",
+  "review_rule_sha256": "14adbfa0637ebf4fd766bdbf386bea1dc7114597bba9faf43cb58ee1452789e9",
+  "probe_sha256": "43a56e3f3f89365de3cdfe119d7e4b125edbdc61b669af745c3ca34a93190d15",
+  "changed_files": [],
+  "command": [
+    "python",
+    "course/probe.py",
+    "--base",
+    "e37622f3b915e7e0d6251f6d18f9b04bda2f11b5",
+    "--head",
+    "e37622f3b915e7e0d6251f6d18f9b04bda2f11b5",
+    "--output",
+    "course\\evidence\\before.json"
+  ],
+  "ci_run": null,
+  "python": "3.13.3",
+  "agent_review": "pending",
+  "human_review": "pending",
+  "cases": [
+    {
+      "case": "directory-input",
+      "tool": "validate_document",
+      "expected_code": "INTERNAL_ERROR",
+      "is_error": true,
+      "content_types": [
+        "text"
+      ],
+      "response_text": [
+        "Error executing tool validate_document"
+      ],
+      "passed": false
+    },
+    {
+      "case": "missing-pdf",
+      "tool": "render_pages",
+      "expected_code": "FILE_NOT_FOUND",
+      "is_error": false,
+      "content_types": [
+        "text"
+      ],
+      "response_text": [
+        "{\"ok\":false,\"error\":{\"code\":\"FILE_NOT_FOUND\",\"message\":\"<fixture>\\\\missing.pdf does not exist\"}}"
+      ],
+      "passed": false
+    }
+  ],
+  "check": "blocked",
+  "seconds": 3.954
+}

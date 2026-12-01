@@ -1,0 +1,61 @@
+{
+  "base_sha": "e37622f3b915e7e0d6251f6d18f9b04bda2f11b5",
+  "head_sha": "7aa504ad57122b698180e4100098719db0e58095",
+  "rule_version": "error-contracts-v1",
+  "review_rule_sha256": "14adbfa0637ebf4fd766bdbf386bea1dc7114597bba9faf43cb58ee1452789e9",
+  "probe_sha256": "43a56e3f3f89365de3cdfe119d7e4b125edbdc61b669af745c3ca34a93190d15",
+  "changed_files": [
+    "src/typeset_mcp/data/guides/authoring.md",
+    "src/typeset_mcp/data/guides/workflow.md",
+    "src/typeset_mcp/jsonio.py",
+    "src/typeset_mcp/mdconvert.py",
+    "src/typeset_mcp/server.py",
+    "tests/test_render.py",
+    "tests/test_settings.py",
+    "tests/test_theme.py"
+  ],
+  "command": [
+    "python",
+    "course/probe.py",
+    "--base",
+    "e37622f3b915e7e0d6251f6d18f9b04bda2f11b5",
+    "--head",
+    "7aa504ad57122b698180e4100098719db0e58095",
+    "--output",
+    "course\\evidence\\after.json"
+  ],
+  "ci_run": null,
+  "python": "3.13.3",
+  "agent_review": "pending",
+  "human_review": "pending",
+  "cases": [
+    {
+      "case": "directory-input",
+      "tool": "validate_document",
+      "expected_code": "INTERNAL_ERROR",
+      "is_error": false,
+      "content_types": [
+        "text"
+      ],
+      "response_text": [
+        "{\"ok\":false,\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"PermissionError: [Errno 13] Permission denied: '<fixture>'\"}}"
+      ],
+      "passed": true
+    },
+    {
+      "case": "missing-pdf",
+      "tool": "render_pages",
+      "expected_code": "FILE_NOT_FOUND",
+      "is_error": false,
+      "content_types": [
+        "text"
+      ],
+      "response_text": [
+        "{\"ok\":false,\"pages\":[],\"error\":{\"code\":\"FILE_NOT_FOUND\",\"message\":\"<fixture>\\\\missing.pdf does not exist\"}}"
+      ],
+      "passed": true
+    }
+  ],
+  "check": "passed",
+  "seconds": 3.844
+}
