@@ -1,7 +1,7 @@
 ---
 title: 深度学习系统年报
 subtitle: 2026 年度技术评审
-author: lhh010
+author: Author Name
 date: 2026-11-28
 theme: report
 lang: zh

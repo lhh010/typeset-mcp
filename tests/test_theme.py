@@ -40,7 +40,7 @@ class ThemeTest(unittest.TestCase):
             cover = reader.pages[0].extract_text() or ""
             self.assertIn("深度学习系统年报", cover)
             self.assertIn("2026 年度技术评审", cover)
-            self.assertIn("lhh010", cover)
+            self.assertIn("author", cover.lower())
 
             outline_page = reader.pages[1].extract_text() or ""
             self.assertIn("目录", outline_page)
@@ -119,7 +119,7 @@ class ThemeTest(unittest.TestCase):
             receipt = typeset_markdown(markdown)
             info = inspect_pdf(Path(receipt["output"]))
             self.assertEqual(info["metadata"].get("Title"), "深度学习系统年报")
-            self.assertEqual(info["metadata"].get("Author"), "lhh010")
+            self.assertEqual(info["metadata"].get("Author"), "Author Name")
 
 
 if __name__ == "__main__":

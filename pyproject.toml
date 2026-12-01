@@ -7,15 +7,30 @@ name = "typeset-mcp"
 version = "0.1.0"
 description = "MCP server that typesets Markdown documents to PDF with the Typst engine (CJK-first)"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
-keywords = ["mcp", "model-context-protocol", "markdown", "pdf", "typst", "typesetting"]
+keywords = [
+    "mcp",
+    "model-context-protocol",
+    "markdown",
+    "pdf",
+    "typst",
+    "typesetting",
+    "cjk",
+    "chinese",
+]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Text Processing :: Markup",
+    "Topic :: Text Processing :: Markup :: Markdown",
 ]
 dependencies = [
     "mcp>=2.3,<3",
@@ -27,11 +42,18 @@ dependencies = [
     "pillow>=13.0.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/lhh010/typeset-mcp"
+Repository = "https://github.com/lhh010/typeset-mcp"
+Issues = "https://github.com/lhh010/typeset-mcp/issues"
+Changelog = "https://github.com/lhh010/typeset-mcp/releases"
+
 [project.scripts]
 typeset-mcp = "typeset_mcp.__main__:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/typeset_mcp"]
+artifacts = ["LICENSE"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/README.md", "/pyproject.toml"]
+include = ["/src", "/tests", "/README.md", "/LICENSE", "/pyproject.toml"]

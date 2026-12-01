@@ -2,17 +2,22 @@
 .venv/
 __pycache__/
 *.pyc
+dist/
+*.egg-info/
 
 # Build outputs and caches
 out/
 .tmp/
 .typst/
 
-# Generated intermediates (rebuilt by run_demo.py)
+# Generated intermediates
 sample.typ
 sample.body.typ
+
 # typeset build artifacts and caches
 *.build.typ
 *.build.pdf
-.typeset-cache/.typeset-assets/
+*.build.pages/
+.typeset-cache/
+.typeset-assets/
 *.pages/
