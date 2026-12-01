@@ -23,10 +23,17 @@ from .imageinfo import probe_image
 from .layout import (
     BEAMER_MARGIN_Y_PT,
     BEAMER_PAGE_HEIGHT_PT,
+    BEAMER_TEXT_WIDTH_PT,
+    MARGIN_Y_PT,
+    PAGE_HEIGHT_PT,
     TEXT_WIDTH_PT,
 )
 
-IMAGE_CALL_RE = re.compile(r'#image\(\s*"([^"]+)"\s*(?:,\s*([^)]*))?\)')
+IMAGE_CALL_RE = re.compile(r'#image\(\s*"([^"\n]+)"\s*(?:,\s*((?:[^(\)"\n]|"(?:\\.|[^"\\])*")*))?\)')
+# Skip quoted alt text when scanning the converter's named arguments.
+IMAGE_DIMENSION_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|\b(width|height):\s*(\d+(?:\.\d+)?)(%|pt|mm|cm|in|em)(?![\w.])'
+)
 HEADING_LINE_RE = re.compile(r"(?m)^= (.+)$")
 MAKE_TITLE_CALL_RE = re.compile(r"(?m)^#doc-make-title\(\)\s*\n?")
 KNOWN_THEMES = ("minimal", "report", "beamer")
@@ -228,13 +235,10 @@ def _escape_tildes(body: str) -> str:
     return "\n".join(out)
 
 
-def _beamer_fit_width(info: dict) -> float:
-    """Width that keeps a beamer image inside the slide body height."""
-    if not info["height"]:
-        return TEXT_WIDTH_PT
-    usable_height = (BEAMER_PAGE_HEIGHT_PT - 2 * BEAMER_MARGIN_Y_PT) * 0.82
-    aspect = info["width"] / info["height"]
-    return round(usable_height * aspect, 1)
+def _image_area(theme: str) -> tuple[float, float]:
+    if theme == "beamer":
+        return BEAMER_TEXT_WIDTH_PT, (BEAMER_PAGE_HEIGHT_PT - 2 * BEAMER_MARGIN_Y_PT) * 0.82
+    return TEXT_WIDTH_PT, PAGE_HEIGHT_PT - 2 * MARGIN_Y_PT
 
 
 def relocate_image_paths(source: str, prefix: str) -> str:
@@ -252,41 +256,56 @@ def relocate_image_paths(source: str, prefix: str) -> str:
 
 
 def _constrain_images(body: str, base_dir: Path, theme: str = "minimal") -> str:
-    """Oversized images gain a width that fits the page.
-
-    Portrait themes cap at the text width (width: 100%); beamer also keeps
-    the image inside the slide body height (width in pt).
-    """
+    """Preserve requested sizes within the page and fit unsized images at 96 dpi."""
+    body_width, body_height = _image_area(theme)
 
     def replace(match) -> str:
         path, extra = match.group(1), (match.group(2) or "").strip()
-        if (extra and "width" in extra) or re.match(
-            r"^(https?://|data:)", path, re.IGNORECASE
-        ):
+        if re.match(r"^(https?://|data:)", path, re.IGNORECASE):
             return match.group(0)
         candidate = base_dir / path
         if not candidate.is_file():
             return match.group(0)
-        # prefer the optimized sibling if it exists (imageresize.py output)
-        optimized = candidate.with_suffix(".opt.jpg")
-        if not optimized.is_file():
-            optimized = candidate.with_suffix(".opt.png")
-        if optimized.is_file():
-            candidate = optimized
         info = probe_image(candidate)
-        if not info["width"]:
+        if not info["width"] or not info["height"]:
             return match.group(0)
-        natural_width = info["width"] * 72.0 / 96.0
-        limit = TEXT_WIDTH_PT
-        if theme == "beamer":
-            limit = min(limit, _beamer_fit_width(info))
-        if natural_width > limit:
-            width_value = f"{limit}pt" if limit < TEXT_WIDTH_PT else "100%"
-            args = f"width: {width_value}" + (f", {extra}" if extra else "")
-            return f'#image("{path}", {args})'
-        return match.group(0)
+        aspect = info["width"] / info["height"]
+        max_width = min(body_width, body_height * aspect)
+        max_height = min(body_height, body_width / aspect)
+        axes = {m[1] for m in IMAGE_DIMENSION_RE.finditer(extra) if m[1]}
+        if axes:
+            def cap(m):
+                axis, value, unit = m.groups()
+                if axis is None:
+                    return m[0]
+                extent = body_width if axis == "width" else body_height
+                limit = max_width if axis == "width" else max_height
+                if unit == "%":
+                    ratio = min(float(value), limit * 100 / extent)
+                    return f"{axis}: {ratio:g}%"
+                if unit == "em":
+                    return f"{axis}: calc.min(({value}em).to-absolute(), {limit:.2f}pt)"
+                points = float(value) * {"pt": 1, "mm": 72/25.4, "cm": 72/2.54, "in": 72}[unit]
+                return m[0] if points <= limit else f"{axis}: {limit:.2f}pt"
 
-    return IMAGE_CALL_RE.sub(replace, body)
+            args = IMAGE_DIMENSION_RE.sub(cap, extra)
+            if len(axes) == 2:
+                args += ', fit: "contain"'
+        else:
+            width = min(info["width"] * 0.75, max_width)
+            size = "100%" if width == body_width else f"{width:.2f}pt"
+            args = f"width: {size}" + (f", {extra}" if extra else "")
+        call = f'#image("{path}", {args})'
+        return f"#context [{call}]" if ".to-absolute()" in args else call
+
+    def fit_line(line: str) -> str:
+        # A Markdown paragraph containing a row of figures should wrap as
+        # individual, indivisible inline boxes. Typst images alone are blocks.
+        if line.count("#image(") >= 2 and not IMAGE_CALL_RE.sub("", line).strip():
+            return IMAGE_CALL_RE.sub(lambda m: f"#box[{replace(m)}]", line)
+        return IMAGE_CALL_RE.sub(replace, line)
+
+    return "\n".join(fit_line(line) if "#image(" in line else line for line in body.split("\n"))
 
 
 def _strip_leading_heading(body: str, title: str) -> str:
