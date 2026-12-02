@@ -5,6 +5,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from pypdf import PdfReader
+
 from pngutil import make_png
 
 from typeset_mcp.engine import compile_pdf, set_cache_dir, typeset_markdown
@@ -33,6 +35,22 @@ PNG_1PX = base64.b64decode(
 class EngineTest(unittest.TestCase):
     def setUp(self):
         set_cache_dir(REPO / ".typst" / "cache")
+
+    def test_slash_at_strong_boundaries_in_table(self):
+        with scratch() as tmp:
+            markdown = tmp / "paths.md"
+            markdown.write_text(
+                "# Paths\n\n| Path | Literal |\n|---|---|\n"
+                "| tests/__init__.py | `tests/__init__.py` |\n\n"
+                "root/**bold**/end and **/inside/** plus **L**egal.\n",
+                encoding="utf-8",
+            )
+            receipt = typeset_markdown(markdown)
+            source = Path(receipt["typstSource"]).read_text(encoding="utf-8")
+            self.assertIn("tests/#strong[init];.py", source)
+            text = "".join(PdfReader(receipt["output"]).pages[0].extract_text().split())
+            for expected in ("tests/init.py", "tests/__init__.py", "root/bold/end", "/inside/", "Legal"):
+                self.assertIn(expected, text)
 
     def test_pipeline_builds_pdf(self):
         with scratch() as tmp:

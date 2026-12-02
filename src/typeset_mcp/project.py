@@ -5,13 +5,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import md2typst
-
 from .engine import compile_pdf
 from .errors import TypesetError
 from .imageresize import batch_optimize
 from .mdconvert import (
     build_preamble,
+    convert_markdown_body,
     _escape,
     _decode_image_paths,
     _escape_tildes,
@@ -73,7 +72,7 @@ def typeset_project(manifest_path: Path):
         text = chapter_path.read_text(encoding="utf-8")
         body, _fm = _strip_chapter(text)
         # full conversion pipeline (same as markdown_to_typst)
-        typst_body = md2typst.convert(body)
+        typst_body = convert_markdown_body(body)
         typst_body = _decode_image_paths(typst_body, base_dir)
         typst_body = _fix_big_delimiters(typst_body)
         typst_body = _escape_tildes(typst_body)

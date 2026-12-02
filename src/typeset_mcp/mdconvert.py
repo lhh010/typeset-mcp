@@ -4,7 +4,7 @@ Themes: minimal (running text), report (cover + outline), beamer (16:9
 slides, one section per slide). Frontmatter title/author/keywords flow into
 the PDF document metadata via #set document.
 
-md2typst.convert() is called in-process on a decoded string, which also
+md2typst is called in-process on a decoded string, which also
 sidesteps its CLI bug of reading files with the Windows default codec.
 Mermaid fences become #mermaid(...) rendered by the @preview/mmdr package
 at compile time.
@@ -17,6 +17,8 @@ import urllib.parse
 from pathlib import Path
 
 import md2typst
+from md2typst.ast import Node, Strong, Text
+from md2typst.image_attrs import fold_image_attrs
 
 from .columns import convert_columns
 from .errors import TypesetError
@@ -50,6 +52,39 @@ _THEME_COLORS = {
     "dark": ("#212529", "#e9ecef"),
 }
 
+
+def _literal(node: Node) -> str:
+    return node.content if isinstance(node, Text) else ""
+
+
+class _DocumentGenerator(md2typst.TypstGenerator):
+    def _visit_children_inline(self, children: tuple[Node, ...]) -> str:
+        # Typst reads /* and */ as comments, including at a markup boundary.
+        # Delegate ordinary spans to md2typst to preserve its word-boundary rules.
+        parts = []
+        start = 0
+        for i, node in enumerate(children):
+            if not isinstance(node, Strong) or not node.children:
+                continue
+            before = _literal(children[i - 1]) if i else ""
+            after = _literal(children[i + 1]) if i + 1 < len(children) else ""
+            if (
+                before.endswith("/")
+                or after.startswith("/")
+                or _literal(node.children[0]).startswith("/")
+                or _literal(node.children[-1]).endswith("/")
+            ):
+                parts.append(super()._visit_children_inline(children[start:i]))
+                # End the expression before a suffix such as ".py" (field access).
+                parts.append("#strong[" + self._visit_children_inline(node.children) + "];")
+                start = i + 1
+        parts.append(super()._visit_children_inline(children[start:]))
+        return "".join(parts)
+
+
+def convert_markdown_body(markdown: str) -> str:
+    document = md2typst.get_parser().parse(markdown)
+    return _DocumentGenerator().generate(fold_image_attrs(document))
 
 def build_preamble(
     lang: str,
@@ -443,7 +478,7 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     if theme not in KNOWN_THEMES:
         theme = "minimal"
     try:
-        body = md2typst.convert(markdown)
+        body = convert_markdown_body(markdown)
     except Exception as error:  # parser internals raise assorted types
         raise TypesetError("CONVERT_FAILED", f"markdown conversion failed: {error}") from error
     # md2typst renders its own title block from frontmatter title keys; the
