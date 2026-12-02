@@ -73,6 +73,59 @@ TEMPLATES = {
             ),
         },
     },
+    "exam": {
+        "manifest": (
+            "title: Course Exam\n"
+            "author: Instructor\n"
+            "theme: homework\n"
+            "lang: zh\n"
+            "chapters:\n"
+            "  - exam.md\n"
+        ),
+        "chapters": {
+            "exam.md": (
+                "## 一、选择题（每题 2 分）\n\n"
+                "1. 问题描述...\n\n"
+                "   - A. 选项 A\n"
+                "   - B. 选项 B\n"
+                "   - C. 选项 C\n"
+                "   - D. 选项 D\n\n"
+                "## 二、填空题（每空 2 分）\n\n"
+                "1. ______ 是 TCP 的三次握手中的第一步。\n\n"
+                "## 三、简答题\n\n"
+                "1. 简述滑动窗口协议的工作原理。\n\n"
+                "## 四、计算题\n\n"
+                "1. 已知 RTT = 20ms，传播时延 = 10ms，求...\n"
+            ),
+        },
+    },
+    "cheatsheet": {
+        "manifest": (
+            "title: Subject Cheatsheet\n"
+            "author: Your Name\n"
+            "theme: homework\n"
+            "lang: zh\n"
+            "chapters:\n"
+            "  - sheet.md\n"
+        ),
+        "chapters": {
+            "sheet.md": (
+                "## Core Concepts\n\n"
+                "::: columns\n"
+                "**Definition 1**: explanation\n\n"
+                "**Formula**: $E = mc^2$\n"
+                "::: column-break\n"
+                "**Key Property**: description\n\n"
+                "**Common Pitfall**: warning\n"
+                ":::\n\n"
+                "## Quick Reference Table\n\n"
+                "| Concept | Formula | Notes |\n"
+                "|---|---|---|\n"
+                "| Item 1 | $a^2 + b^2$ | note |\n"
+                "| Item 2 | $\\sum x_i$ | note |\n"
+            ),
+        },
+    },
 }
 
 

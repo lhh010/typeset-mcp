@@ -18,7 +18,9 @@ from pathlib import Path
 
 import md2typst
 
+from .columns import convert_columns
 from .errors import TypesetError
+from .xref import convert_references
 from .imageinfo import probe_image
 from .layout import (
     BEAMER_MARGIN_Y_PT,
@@ -453,6 +455,8 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     body = _escape_tildes(body)
     if base_dir is not None:
         body = _constrain_images(body, Path(base_dir), theme)
+    body = convert_columns(body, theme)
+    body = convert_references(body)
 
     title = settings.get("title")
     heading = HEADING_LINE_RE.search(body)

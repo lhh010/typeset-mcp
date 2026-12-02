@@ -108,6 +108,33 @@ expected type in the message.
 - Punctuation is kept off line starts automatically; no workaround
   needed.
 
+## Cross-references
+
+Add a label after a heading with `{#label}` syntax:
+
+```markdown
+## Method Overview {#method}
+
+As described in {{@method}}, we use...
+```
+
+References render as "Section 2" style (requires `headingNumbering: true`, the default).
+
+## Two-column layouts
+
+Use container syntax for side-by-side content:
+
+```markdown
+::: columns
+Left content (bullets, text, small images)
+::: column-break
+Right content
+:::
+```
+
+In beamer slides this creates a fixed 50/50 grid; in other themes it creates
+flowing two-column text.
+
 ## Footnotes
 
 - Standard Markdown syntax: `[^label]` in the body and a `[^label]: note text` definition anywhere in the document.
