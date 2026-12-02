@@ -10,7 +10,14 @@ import md2typst
 from .engine import compile_pdf
 from .errors import TypesetError
 from .imageresize import batch_optimize
-from .mdconvert import build_preamble, _escape, _decode_image_paths, _escape_tildes, _constrain_images
+from .mdconvert import (
+    build_preamble,
+    _escape,
+    _decode_image_paths,
+    _escape_tildes,
+    _constrain_images,
+    _inline_stylesheets,
+)
 from .mdlint import _split_frontmatter
 from .publish import _fingerprint
 
@@ -43,7 +50,7 @@ def typeset_project(manifest_path: Path):
         raise TypesetError("PROJECT_CONFIG_INVALID", "chapters must be non-empty")
 
     base_dir = manifest_path.parent
-    theme = config.get("theme", "report")
+    theme = config.get("theme") or config.get("projectTheme") or "report"
     lang = config.get("lang", "zh")
     accent = config.get("accent", "blue")
     numbering = config.get("numbering", True)
@@ -72,6 +79,9 @@ def typeset_project(manifest_path: Path):
     optimize_manifest = batch_optimize(base_dir, theme)
 
     preamble = build_preamble(lang, numbering, theme, heading_numbering, accent, footer)
+    # inject stylesheet from manifest (same as document flow)
+    stylesheet_settings = {"stylesheet": config.get("stylesheet")} if config.get("stylesheet") else {}
+    preamble += _inline_stylesheets(stylesheet_settings, base_dir)
     doc_parts = []
     if title:
         doc_parts.append("title: [" + _escape(str(title)) + "]")
