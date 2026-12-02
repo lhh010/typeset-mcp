@@ -60,7 +60,7 @@ class CrossReferenceTest(unittest.TestCase):
     def test_inline_reference_conversion(self):
         source = "See {{@intro}} for details"
         result = convert_references(source)
-        self.assertIn("@intro", result)
+        self.assertIn("#ref(<intro>)", result)
         self.assertNotIn("{{@intro}}", result)
 
     def test_no_refs_untouched(self):
