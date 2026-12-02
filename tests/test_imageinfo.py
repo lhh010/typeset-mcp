@@ -47,6 +47,30 @@ class ImageInfoTest(unittest.TestCase):
             self.assertEqual(info["format"], "bmp")
             self.assertIsNone(info["width"])
 
+    def test_svg_viewport_dimensions(self):
+        cases = [
+            ("viewBox='0,0,24,24'", (24, 24)),
+            ("width='2.54cm' height='36pt'", (96, 48)),
+            ("width='50%' height='100%' viewBox='-1 -2 2.4e1 12'", (24, 12)),
+            ("width='1in' viewBox='0 0 4 3'", (96, 72)),
+            ("height='.5px' viewBox='0 0 4 1'", (2, 0.5)),
+            ("width='50%' height='100%'", (None, None)),
+            ("viewBox='0 0 -1 24'", (None, None)),
+            ("width='0' viewBox='0 0 24 24'", (None, None)),
+            ("width='1..5' height='2'", (None, None)),
+        ]
+        with scratch() as tmp:
+            image = tmp / "figure.svg"
+            for attributes, expected in cases:
+                with self.subTest(attributes=attributes):
+                    image.write_text(
+                        "<!--" + "x" * 2500 + "-->"
+                        f"<svg {attributes}><rect width='240' height='240'/></svg>",
+                        encoding="utf-8",
+                    )
+                    info = probe_image(image)
+                    self.assertEqual((info["width"], info["height"]), expected)
+
 
 if __name__ == "__main__":
     unittest.main()
