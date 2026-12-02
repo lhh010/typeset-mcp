@@ -81,7 +81,7 @@ class ProjectTest(unittest.TestCase):
     def test_multi_chapter_project(self):
         with scratch() as tmp:
             (tmp / "ch1.md").write_text(
-                "---\ntitle: 第一章\n---\n\n# 第一章\n\n## 小节 A\n\n第一章正文。\n",
+                "---\ntitle: 第一章\n---\n\n# 第一章\n\n## 小节 A\n\n第一章正文。\n\nroot/**chapter**/end\n",
                 encoding="utf-8",
             )
             (tmp / "ch2.md").write_text(
@@ -97,6 +97,7 @@ class ProjectTest(unittest.TestCase):
             self.assertGreaterEqual(receipt["pages"], 3)
             self.assertEqual(len(receipt["chapters"]), 2)
             reader = PdfReader(receipt["output"])
+            self.assertIn("root/chapter/end", "".join(page.extract_text() or "" for page in reader.pages))
             cover = reader.pages[0].extract_text() or ""
             self.assertIn("测试手册", cover)
             outline = reader.pages[1].extract_text() or ""
