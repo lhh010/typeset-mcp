@@ -56,13 +56,38 @@ Or with uv:
 | `measure_document` | Pre-compile estimates: table/code/image widths vs text area |
 | `typeset_document` | Compile one .md to a draft PDF (`.build.pdf`) |
 | `typeset_project` | Build multi-chapter projects from a YAML manifest |
-| `audit_document` | Read the built PDF's content stream for typography defects |
-| `render_pages` | Render page PNGs for visual review |
+| `audit_document` | Check PDF typography or inspect DOCX/PPTX source structure |
+| `render_pages` | Render PDF pages, Word pages or PowerPoint slides directly to PNG |
 | `publish_document` | Copy draft to final destination with fingerprint check |
 | `inspect_document` | Report pages, fonts, metadata |
 | `convert_figures` | Batch-convert PDF vector figures to PNG |
 | `create_project` | Scaffold a project from a template (report / homework / slides) |
 | `list_guides` / `read_guide` | Methodology guides for agents |
+
+## Review Word and PowerPoint files
+
+Pass the original file to both tools, for example:
+
+```text
+audit_document(path="proposal.docx")
+render_pages(path="proposal.docx", pages=[1, 3], dpi=110)
+audit_document(path="talk.pptx")
+render_pages(path="talk.pptx", pages=[2], dpi=144)
+```
+
+Structural review works on Windows, macOS and Linux. For DOCX it checks embedded
+image references, drawing descriptions and inline drawings wider than the
+section's explicit text area in body paragraphs. For PPTX it
+checks embedded image references and explicit bounds on unrotated top-level
+shapes against the slide canvas. Intentional bleeds can produce advisories.
+Use page previews to judge clipping, wrapping, master layouts and grouped shapes.
+
+Native previews require a Windows desktop session with Microsoft Word or
+PowerPoint installed for the corresponding format. Use trusted local files.
+Word supplies its paginated page image and PowerPoint exports individual slides
+to PNG. The tool opens the source read-only and saves PNGs under
+`<filename>.pages/preview-*/`. It generates no intermediate PDF. The
+receipt includes the actual page count and dimensions of each rendered image.
 
 ## Themes
 

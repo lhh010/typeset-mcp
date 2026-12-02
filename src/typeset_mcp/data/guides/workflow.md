@@ -1,6 +1,13 @@
 <!-- description: The loop from Markdown draft to published PDF; read before first use. -->
 # Workflow
 
+For a Word (.docx) or PowerPoint (.pptx) file, pass the source directly to
+`audit_document` for structural findings and `render_pages` for PNG previews.
+Word paragraph numbers locate source findings and may differ from page numbers.
+Select physical Word pages or slide numbers starting at one. Native Office
+previews require Windows desktop Word or PowerPoint. Use the original editable
+file for revisions and repeat the review after saving.
+
 typeset-mcp turns one Markdown file into a print-quality PDF. The draft
 and the published file stay separate until you publish deliberately.
 
