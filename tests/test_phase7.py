@@ -42,7 +42,7 @@ class ConvertColumnsTest(unittest.TestCase):
             ":::"
         )
         result = convert_columns(source, "report")
-        self.assertIn("#columns(count: 2", result)
+        self.assertIn("#columns(2", result)
 
     def test_no_columns_untouched(self):
         source = "Regular text here."

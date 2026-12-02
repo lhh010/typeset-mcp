@@ -111,12 +111,12 @@ TEMPLATES = {
         "chapters": {
             "sheet.md": (
                 "## Core Concepts\n\n"
-                "::: columns\n"
+                "::: columns\n\n"
                 "**Definition 1**: explanation\n\n"
-                "**Formula**: $E = mc^2$\n"
-                "::: column-break\n"
+                "**Formula**: $E = mc^2$\n\n"
+                "::: column-break\n\n"
                 "**Key Property**: description\n\n"
-                "**Common Pitfall**: warning\n"
+                "**Common Pitfall**: warning\n\n"
                 ":::\n\n"
                 "## Quick Reference Table\n\n"
                 "| Concept | Formula | Notes |\n"

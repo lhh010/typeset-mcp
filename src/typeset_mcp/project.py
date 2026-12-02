@@ -16,8 +16,11 @@ from .mdconvert import (
     _decode_image_paths,
     _escape_tildes,
     _constrain_images,
+    _fix_big_delimiters,
     _inline_stylesheets,
 )
+from .columns import convert_columns
+from .xref import convert_references
 from .mdlint import _split_frontmatter
 from .publish import _fingerprint
 
@@ -69,8 +72,14 @@ def typeset_project(manifest_path: Path):
             raise TypesetError("FILE_NOT_FOUND", f"chapter {chapter_file} not found")
         text = chapter_path.read_text(encoding="utf-8")
         body, _fm = _strip_chapter(text)
-        # convert markdown to typst, then strip H1 (chapter title is in cover)
+        # full conversion pipeline (same as markdown_to_typst)
         typst_body = md2typst.convert(body)
+        typst_body = _decode_image_paths(typst_body, base_dir)
+        typst_body = _fix_big_delimiters(typst_body)
+        typst_body = _escape_tildes(typst_body)
+        typst_body = _constrain_images(typst_body, base_dir, theme)
+        typst_body = convert_columns(typst_body, theme)
+        typst_body = convert_references(typst_body)
         typst_body = _strip_h1(typst_body)
         parts.append(typst_body.strip())
         chapter_info.append({"file": chapter_file, "chars": len(body)})

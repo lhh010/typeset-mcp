@@ -125,6 +125,24 @@ def validate_markdown(path: Path) -> dict:
     _check_path_settings(frontmatter, path.parent, findings)
     if config:
         _check_path_settings(config, path.parent, findings)
+    # detect ::: fence syntax that will be merged into paragraphs by md2typst
+    # (fences must be surrounded by blank lines to be recognized)
+    for i, line in enumerate(body.splitlines(), start=1):
+        stripped = line.strip()
+        if stripped.startswith(":::") and stripped != ":::" and not stripped.endswith(":::"):
+            # fence with content on same line - will leak
+            prev_line = body.splitlines()[i - 2].strip() if i > 1 else ""
+            if prev_line and not prev_line.startswith(":::"):
+                findings.append(
+                    Finding(
+                        "COLUMNS_FENCE_ADJACENT",
+                        "advisory",
+                        base + i - 1,
+                        f"columns fence '{stripped[:30]}' is adjacent to content; add a blank line",
+                        "Fences must have blank lines before/after to be parsed correctly.",
+                    )
+                )
+
     # cross-reference validation: every {{@ref}} needs a matching {#label}
     xref_labels = set(re.findall(r"\{#([a-zA-Z0-9_-]+)\}", body))
     xref_refs = set(re.findall(r"\{\{@([a-zA-Z0-9_-]+)\}\}", body))

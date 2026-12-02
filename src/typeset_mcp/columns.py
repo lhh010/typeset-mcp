@@ -26,6 +26,12 @@ def convert_columns(body: str, theme: str = "minimal") -> str:
     if theme not in ("beamer", "report", "homework", "minimal"):
         return body
 
+    # pre-process: ensure ::: fences are on their own lines
+    # (md2typst may merge them into adjacent paragraphs)
+    body = re.sub(r"([\S])\n(:::+\s*columns)", r"\1\n\n\2", body)
+    body = re.sub(r"(:::+\s*column-break[^\n]*)\n([\S])", r"\1\n\n\2", body)
+    body = re.sub(r"([\S])\n(:::+\s*$)", r"\1\n\n\2", body, flags=re.MULTILINE)
+
     lines = body.split("\n")
     result: list[str] = []
     i = 0
@@ -66,8 +72,8 @@ def convert_columns(body: str, theme: str = "minimal") -> str:
             result.append(f"  [{left_text}],")
             result.append(f"  [{right_text}],")
             result.append(")")
-        elif left_text:  # flowing two-column
-            result.append("#columns(count: 2, gutter: 1.5em)[")
+        elif left_text:  # flowing two-column (positional count for Typst 0.15)
+            result.append("#columns(2, gutter: 1.5em)[")
             result.append(left_text)
             result.append("]")
     return "\n".join(result)
