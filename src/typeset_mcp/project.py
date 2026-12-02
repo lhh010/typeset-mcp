@@ -29,10 +29,15 @@ def _strip_chapter(text: str):
     return body, fm if isinstance(fm, dict) else {}
 
 
-def _strip_h1(body: str):
+def _replace_h1_with_chapter(body: str, chapter_title: str = "") -> str:
+    """Replace the leading H1 with a chapter heading (preserves title in TOC)."""
     match = re.search(r"(?m)^= (.+)$", body)
-    if match and match.start() < 200:
-        return body[: match.start()] + body[match.end() :].lstrip("\n")
+    if match and match.start() < 300:
+        title = chapter_title or match.group(1).strip()
+        # keep as level-1 heading so Typst numbers it as a chapter
+        return body[: match.start()] + f"= {title}" + body[match.end() :]
+    if chapter_title:
+        return f"= {chapter_title}\n\n" + body
     return body
 
 
@@ -79,11 +84,14 @@ def typeset_project(manifest_path: Path):
         typst_body = _constrain_images(typst_body, base_dir, theme)
         typst_body = convert_columns(typst_body, theme)
         typst_body = convert_references(typst_body)
-        typst_body = _strip_h1(typst_body)
+        # escape bare $ that would enter Typst math mode
+        typst_body = re.sub(r"(?<!\\)\$(?!\$)", r"\\$", typst_body)
+        chapter_title = _fm.get("title") if isinstance(_fm.get("title"), str) else ""
+        typst_body = _replace_h1_with_chapter(typst_body, chapter_title)
         parts.append(typst_body.strip())
         chapter_info.append({"file": chapter_file, "chars": len(body)})
 
-    combined = "\n\n".join(parts)
+    combined = "\n\n#pagebreak()\n\n".join(parts)
     optimize_manifest = batch_optimize(base_dir, theme)
 
     preamble = build_preamble(lang, numbering, theme, heading_numbering, accent, footer)
@@ -104,7 +112,7 @@ def typeset_project(manifest_path: Path):
         if subtitle:
             cover_lines.append("  #v(0.8em)")
             cover_lines.append("  #text(size: 14pt, fill: luma(90))[" + _escape(str(subtitle)) + "]")
-        meta = " * ".join(_escape(str(p)) for p in (author, date) if p)
+        meta = " \u00b7 ".join(_escape(str(p)) for p in (author, date) if p)
         if meta:
             cover_lines.append("  #v(1.6em)")
             cover_lines.append("  #text(size: 12pt, fill: luma(100))[" + meta + "]")
