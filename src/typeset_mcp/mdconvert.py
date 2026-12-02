@@ -451,11 +451,20 @@ def _promote_headings(body: str) -> str:
     0.1, 0.2, ... in the outline. Applies to minimal and report; beamer
     keeps '==' as the slide boundary by design.
     """
-    if re.search(r"(?m)^= ", body) or not re.search(r"(?m)^== ", body):
+    if re.search(r"(?m)^= ", body):
+        return body  # already has level 1
+
+    # find the shallowest heading level
+    levels = [len(m.group(1)) for m in re.finditer(r"(?m)^(=+) ", body)]
+    if not levels:
+        return body  # no headings at all
+    deficit = min(levels) - 1
+    if deficit <= 0:
         return body
 
     def shift(match) -> str:
-        return "=" * (len(match.group(1)) - 1) + " " + match.group(2)
+        new_len = max(1, len(match.group(1)) - deficit)
+        return "=" * new_len + " " + match.group(2)
 
     return HEADING_ANY_RE.sub(shift, body)
 
