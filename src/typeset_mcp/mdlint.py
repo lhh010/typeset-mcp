@@ -125,6 +125,21 @@ def validate_markdown(path: Path) -> dict:
     _check_path_settings(frontmatter, path.parent, findings)
     if config:
         _check_path_settings(config, path.parent, findings)
+    # cross-reference validation: every {{@ref}} needs a matching {#label}
+    xref_labels = set(re.findall(r"\{#([a-zA-Z0-9_-]+)\}", body))
+    xref_refs = set(re.findall(r"\{\{@([a-zA-Z0-9_-]+)\}\}", body))
+    for ref in sorted(xref_refs):
+        if ref not in xref_labels:
+            findings.append(
+                Finding(
+                    "XREF_MISSING_LABEL",
+                    "error",
+                    1,
+                    f"cross-reference target '{ref}' has no matching label",
+                    f"Add '{{#{ref}}}' to a heading, or fix the reference name.",
+                )
+            )
+
     stats = _check_structure(body, base, path.parent, findings)
     if (
         frontmatter.get("theme") in ("report", "beamer", "homework")

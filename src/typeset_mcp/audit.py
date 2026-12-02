@@ -11,6 +11,7 @@ per code so one noisy rule cannot flood the agent loop.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -552,6 +553,29 @@ def audit_pdf(path: Path) -> dict:
                         "Narrow the columns or shorten cell content; tables should not enter the margin.",
                     )
                 )
+        # detect cross-reference syntax leakage in rendered text
+        full_text = " ".join(run["text"] for run in runs)
+        if re.search(r"{{@[a-zA-Z0-9_-]+}}", full_text):
+            findings.append(
+                Finding(
+                    "XREF_SYNTAX_LEAKED",
+                    "error",
+                    number,
+                    "cross-reference syntax {{@...}} appears as literal text",
+                    "The reference was not converted; check the xref pipeline.",
+                )
+            )
+        if re.search(r"{#[a-zA-Z0-9_-]+}", full_text):
+            findings.append(
+                Finding(
+                    "XREF_LABEL_LEAKED",
+                    "error",
+                    number,
+                    "label syntax {#...} appears as literal text",
+                    "The label was not converted; check the xref pipeline.",
+                )
+            )
+
         lowest_y_top = max(run["yTop"] for run in runs)
         overflow_samples: list[str] = []
         for run in runs:
