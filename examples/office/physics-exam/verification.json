@@ -1,0 +1,25 @@
+{
+  "file": "physics-exam.docx",
+  "sha256": "08d57d19f572a676d9b23888c7b6ca84cdc9fd6a6a2176458e17eb7e2b9fd586",
+  "renderer": "Microsoft Word",
+  "dpi": 110,
+  "pages": 6,
+  "changedPartsFromOriginal": [
+    "word/document.xml",
+    "docProps/core.xml"
+  ],
+  "redactions": {
+    "schoolOccurrences": 2,
+    "courseCodeOccurrences": 1,
+    "authorPropertiesCleared": 2
+  },
+  "preservedMedia": 73,
+  "preservedEmbeddings": 56,
+  "pagesWithPixelDifferencesFromOriginal": [
+    1
+  ],
+  "errorCount": 0,
+  "advisoryCounts": {
+    "DRAWING_WITHOUT_ALT_TEXT": 19
+  }
+}
