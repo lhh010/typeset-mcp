@@ -85,6 +85,9 @@ def _page_fonts(page) -> dict[str, dict]:
             embedded = any(
                 key in descriptor for key in ("/FontFile", "/FontFile2", "/FontFile3")
             )
+        # Type3 fonts with /CharProcs are self-contained glyph programs
+        if not embedded and str(font.get("/Subtype")) == "/Type3" and "/CharProcs" in font:
+            embedded = True
         name = str(base) if base is not None else str(_name)
         name = name.split("+")[-1].lstrip("/")
         fonts[name] = {

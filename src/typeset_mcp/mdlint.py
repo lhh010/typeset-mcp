@@ -351,7 +351,11 @@ def _check_frontmatter(frontmatter: dict, findings: list[Finding]) -> None:
 def _cells(line: str) -> list[str]:
     row = TABLE_ROW_RE.match(line)
     inner = row.group(1) if row else line.strip().strip("|")
-    return inner.split("|")
+    # GFM: \| inside a cell is an escaped pipe, not a column separator
+    # use a placeholder to protect it before splitting
+    inner = inner.replace("\\|", "\x00PIPE\x00")
+    cells = inner.split("|")
+    return [cell.replace("\x00PIPE\x00", "|") for cell in cells]
 
 
 def _is_remote(target: str) -> bool:

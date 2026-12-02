@@ -42,6 +42,9 @@ def render_pages(
                 f"page numbers {invalid} are outside 1..{total}",
             )
     rendered = requested[:MAX_PAGES]
+    # always include the last page for visual review completeness
+    if len(requested) > MAX_PAGES and requested[-1] not in rendered:
+        rendered = rendered[:-1] + [requested[-1]]
     omitted = len(requested) - len(rendered)
     output_dir = path.parent / (path.stem + ".pages")
     output_dir.mkdir(exist_ok=True)
