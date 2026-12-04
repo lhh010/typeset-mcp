@@ -43,7 +43,8 @@ def render_office(path: Path, pages: list[int] | None, dpi: int) -> dict:
                       pages=requested, dpi=dpi, limit=MAX_PAGES)
         try:
             process = subprocess.run(
-                [str(shell), "-NoProfile", "-NonInteractive", "-STA", "-File", str(_WORKER)],
+                [str(shell), "-NoProfile", "-NonInteractive", "-STA",
+                 "-ExecutionPolicy", "Bypass", "-File", str(_WORKER)],
                 input=json.dumps(config), capture_output=True, encoding="utf-8", errors="replace",
                 timeout=120, creationflags=subprocess.CREATE_NO_WINDOW,
             )
@@ -52,7 +53,15 @@ def render_office(path: Path, pages: list[int] | None, dpi: int) -> dict:
         except OSError as exc:
             raise TypesetError("OFFICE_RENDERER_UNAVAILABLE", f"Cannot start Windows PowerShell: {exc}") from exc
         if process.returncode:
-            raise TypesetError("OFFICE_RENDER_FAILED", process.stderr.strip()[:600] or "Office worker failed.")
+            # PowerShell may emit localized errors in the system codepage (GBK on zh-CN).
+            # Try UTF-8 first, then fall back to the ANSI codepage for readable messages.
+            stderr_text = process.stderr.strip()
+            if stderr_text and any(ord(c) > 0xFFFD for c in stderr_text):
+                try:
+                    stderr_text = stderr_text.encode("utf-8", "replace").decode("gbk", "replace")
+                except (UnicodeDecodeError, LookupError):
+                    pass
+            raise TypesetError("OFFICE_RENDER_FAILED", stderr_text[:600] or "Office worker failed.")
         result = json.loads(process.stdout)
         if "error" in result:
             raise TypesetError(result["error"], result["message"])

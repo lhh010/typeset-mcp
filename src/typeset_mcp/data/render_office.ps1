@@ -1,6 +1,7 @@
 # Native desktop Office preview worker. Inputs and output paths are data.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$env:PSModulePath = $null
 $config = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $isWord = [IO.Path]::GetExtension($config.source) -ieq '.docx'
 $app = $null
@@ -26,8 +27,8 @@ function Write-WordPage($page, [string]$target, [int]$width, [int]$height) {
 }
 
 # Word/PowerPoint COM needs a writable TEMP directory in service contexts
-# (the default user TEMP may not be accessible from a spawned process)
-$renderTemp = Join-Path ([IO.Path]::GetTempPath()) 'typeset-office'
+# (Low Integrity processes can write the workspace but not %TEMP%)
+$renderTemp = Join-Path $config.directory 'office-temp'
 if (-not (Test-Path $renderTemp)) { New-Item -ItemType Directory -Force -Path $renderTemp | Out-Null }
 $env:TEMP = $renderTemp
 $env:TMP = $renderTemp
