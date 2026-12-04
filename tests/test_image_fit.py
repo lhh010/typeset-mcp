@@ -3,12 +3,46 @@ import unittest
 from pathlib import Path
 
 import pypdfium2 as pdfium
-from PIL import Image
+from PIL import Image, ImageChops
 
 from typeset_mcp.engine import typeset_markdown
 
 
 class ImageFitTest(unittest.TestCase):
+    def test_svg_icon_and_physical_width_in_pdf(self):
+        scratch = Path(__file__).resolve().parents[1] / ".tmp"
+        scratch.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as tmp:
+            root = Path(tmp)
+            for name, attrs, size, color in [
+                ("icon", 'viewBox="0 0 24 24"', "240", "red"),
+                ("seal", 'width="1in" height="1in"', "100%", "blue"),
+            ]:
+                (root / f"{name}.svg").write_text(
+                    f'<svg xmlns="http://www.w3.org/2000/svg" {attrs}>'
+                    f'<rect width="{size}" height="{size}" fill="{color}"/></svg>',
+                    encoding="utf-8",
+                )
+            md = root / "figures.md"
+            md.write_text("![icon](icon.svg)\n\n![seal](seal.svg)\n", encoding="utf-8")
+            receipt = typeset_markdown(md)
+            with pdfium.PdfDocument(receipt["output"]) as doc:
+                self.assertEqual(len(doc), 1)
+                page = doc[0]
+                bitmap = page.render(scale=1)  # one pixel per PDF point
+                red, _, blue = bitmap.to_pil().convert("RGB").split()
+                for foreground, other, points in [(red, blue, 18), (blue, red, 72)]:
+                    mask = ImageChops.subtract(foreground, other).point(
+                        lambda value: 255 if value > 128 else 0
+                    )
+                    bounds = mask.getbbox()
+                    self.assertIsNotNone(bounds)
+                    left, top, right, bottom = bounds
+                    self.assertAlmostEqual(right - left, points, delta=1)
+                    self.assertAlmostEqual(bottom - top, points, delta=1)
+                bitmap.close()
+                page.close()
+
     def test_drawn_bounds_and_aspect(self):
         scratch = Path(__file__).resolve().parents[1] / ".tmp"
         scratch.mkdir(exist_ok=True)

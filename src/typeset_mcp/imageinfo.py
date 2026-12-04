@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import math
 import re
 import struct
+from io import BytesIO
 from pathlib import Path
+from xml.etree import ElementTree
 
 SUPPORTED_FORMATS = {"png", "jpg", "jpeg", "gif", "webp", "svg"}
 
@@ -65,15 +68,52 @@ def _webp_size(data: bytes) -> tuple[int | None, int | None]:
     return None, None
 
 
-def _svg_size(data: bytes) -> tuple[int | None, int | None]:
-    head = data[:2048].decode("utf-8", "ignore")
-    width_match = re.search(r'\bwidth="([\d.]+)', head)
-    height_match = re.search(r'\bheight="([\d.]+)', head)
-    if width_match and height_match:
-        return int(float(width_match.group(1))), int(float(height_match.group(1)))
-    view_box = re.search(r'viewBox="([\d.\-\s]+)"', head)
-    if view_box:
-        parts = view_box.group(1).split()
-        if len(parts) == 4:
-            return int(float(parts[2])), int(float(parts[3]))
-    return None, None
+_SVG_NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+_SVG_LENGTH = re.compile(rf"({_SVG_NUMBER})(px|pt|pc|in|cm|mm|q)?", re.IGNORECASE)
+_SVG_PX_PER_UNIT = {
+    "": 1, "px": 1, "pt": 96 / 72, "pc": 16, "in": 96,
+    "cm": 96 / 2.54, "mm": 96 / 25.4, "q": 96 / 101.6,
+}
+
+
+def _svg_length(value: str) -> float | None:
+    match = _SVG_LENGTH.fullmatch(value.strip())
+    if match:
+        pixels = float(match[1]) * _SVG_PX_PER_UNIT[(match[2] or "").lower()]
+        if math.isfinite(pixels) and pixels >= 0:
+            return pixels
+    return None
+
+
+def _svg_size(data: bytes) -> tuple[float | None, float | None]:
+    try:
+        _, root = next(ElementTree.iterparse(BytesIO(data), events=("start",)))
+    except (ElementTree.ParseError, StopIteration, LookupError, ValueError):
+        return None, None
+    if root.tag not in ("svg", "{http://www.w3.org/2000/svg}svg"):
+        return None, None
+
+    width = _svg_length(root.get("width", ""))
+    height = _svg_length(root.get("height", ""))
+    if width == 0 or height == 0:
+        return None, None
+    if width is not None and height is not None:
+        return width, height
+
+    # Percentages have no absolute size without a viewport. Use the viewBox
+    # as the nominal size, or its aspect ratio if one absolute axis is known.
+    parts = re.split(r"\s*,\s*|\s+", root.get("viewBox", "").strip())
+    if len(parts) != 4 or not all(re.fullmatch(_SVG_NUMBER, part) for part in parts):
+        return None, None
+    _, _, box_width, box_height = map(float, parts)
+    if not (0 < box_width < math.inf and 0 < box_height < math.inf):
+        return None, None
+    if width is not None:
+        height = width * (box_height / box_width)
+    elif height is not None:
+        width = height * (box_width / box_height)
+    else:
+        return box_width, box_height
+    if not (0 < width < math.inf and 0 < height < math.inf):
+        return None, None
+    return width, height
