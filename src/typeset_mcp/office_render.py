@@ -19,6 +19,52 @@ from .workspace import resolve
 _WORKER = Path(__file__).parent / "data" / "render_office.ps1"
 
 
+def _is_low_integrity() -> bool:
+    """Detect whether this process runs at Low Mandatory Integrity (sandboxed).
+
+    Office COM automation cannot create lock files or temp files from
+    Low Integrity processes; PowerPoint fails with 0x80070570 and Word
+    reports it cannot create work files.
+    """
+    try:
+        import ctypes
+
+        token = ctypes.wintypes.HANDLE()
+        if not ctypes.windll.advapi32.OpenProcessToken(
+            ctypes.windll.kernel32.GetCurrentProcess(),
+            0x0008,  # TOKEN_QUERY
+            ctypes.byref(token),
+        ):
+            return False
+        try:
+            return_length = ctypes.wintypes.DWORD()
+            # GetTokenInformation with TokenIntegrityLevel (class 25)
+            ctypes.windll.advapi32.GetTokenInformation(
+                token, 25, None, 0, ctypes.byref(return_length)
+            )
+            buffer = ctypes.create_string_buffer(return_length.value or 0)
+            if ctypes.windll.advapi32.GetTokenInformation(
+                token, 25, buffer, return_length.value, ctypes.byref(return_length)
+            ):
+                # The integrity level is the last SID sub-authority
+                data = buffer.raw[: return_length.value]
+                # TOKEN_MANDATORY_LABEL struct: SID pointer + DWORD count
+                sid_offset = ctypes.sizeof(ctypes.c_void_p)
+                count = int.from_bytes(
+                    data[sid_offset : sid_offset + 4], "little"
+                )
+                if count >= 3:
+                    # SubAuthority[count-1] is the integrity level
+                    offset = sid_offset + 4 + (count - 1) * 4
+                    level = int.from_bytes(data[offset : offset + 4], "little")
+                    return level < 0x2000  # < SECURITY_MANDATORY_MEDIUM_RID
+            return False
+        finally:
+            ctypes.windll.kernel32.CloseHandle(token)
+    except Exception:
+        return False
+
+
 def render_office(path: Path, pages: list[int] | None, dpi: int) -> dict:
     if not path.is_file():
         raise TypesetError("FILE_NOT_FOUND", f"{path} does not exist")
@@ -28,6 +74,12 @@ def render_office(path: Path, pages: list[int] | None, dpi: int) -> dict:
         pass  # Reject mismatched and macro-enabled package types before starting Office.
     if os.name != "nt":
         raise TypesetError("OFFICE_RENDERER_UNAVAILABLE", "Native previews require Windows desktop Word or PowerPoint.")
+    if _is_low_integrity():
+        raise TypesetError(
+            "OFFICE_SANDBOX_BLOCKED",
+            "Office COM cannot run from a Low Integrity sandbox process. "
+            "Run the MCP server outside the sandbox, or convert to PDF first.",
+        )
 
     shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     output_dir = resolve(str(path.with_name(path.name + ".pages")))

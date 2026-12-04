@@ -34,6 +34,12 @@ $env:TEMP = $renderTemp
 $env:TMP = $renderTemp
 
 try {
+    # Copy source to the render directory so Office can access it
+    # (Low Integrity processes may not have read access to arbitrary paths)
+    $localSource = Join-Path $renderTemp ([IO.Path]::GetFileName($config.source))
+    Copy-Item -LiteralPath $config.source -Destination $localSource -Force
+    $config.source = $localSource
+
     $program = if ($isWord) { 'Word.Application' } else { 'PowerPoint.Application' }
     $app = New-Object -ComObject $program
     $code = 'OFFICE_RENDER_FAILED'
