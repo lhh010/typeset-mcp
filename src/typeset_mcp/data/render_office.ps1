@@ -25,6 +25,13 @@ function Write-WordPage($page, [string]$target, [int]$width, [int]$height) {
     } finally { $stream.Dispose() }
 }
 
+# Word/PowerPoint COM needs a writable TEMP directory in service contexts
+# (the default user TEMP may not be accessible from a spawned process)
+$renderTemp = Join-Path ([IO.Path]::GetTempPath()) 'typeset-office'
+if (-not (Test-Path $renderTemp)) { New-Item -ItemType Directory -Force -Path $renderTemp | Out-Null }
+$env:TEMP = $renderTemp
+$env:TMP = $renderTemp
+
 try {
     $program = if ($isWord) { 'Word.Application' } else { 'PowerPoint.Application' }
     $app = New-Object -ComObject $program
