@@ -1,0 +1,75 @@
+"""Render editable Office sources using their native Windows desktop applications."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from PIL import Image
+
+from .errors import TypesetError
+from .office import open_office
+from .render import MAX_PAGES
+from .workspace import resolve
+
+_WORKER = Path(__file__).parent / "data" / "render_office.ps1"
+
+
+def render_office(path: Path, pages: list[int] | None, dpi: int) -> dict:
+    if not path.is_file():
+        raise TypesetError("FILE_NOT_FOUND", f"{path} does not exist")
+    if not 24 <= dpi <= 400:
+        raise TypesetError("INVALID_DPI", "dpi must be between 24 and 400")
+    with open_office(path):
+        pass  # Reject mismatched and macro-enabled package types before starting Office.
+    if os.name != "nt":
+        raise TypesetError("OFFICE_RENDERER_UNAVAILABLE", "Native previews require Windows desktop Word or PowerPoint.")
+
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    output_dir = resolve(str(path.with_name(path.name + ".pages")))
+    # Keep each preview batch distinct. Concurrent calls and different DPIs may coexist.
+    try:
+        output_dir.mkdir(exist_ok=True)
+        batch = Path(tempfile.mkdtemp(dir=output_dir, prefix="preview-"))
+    except OSError as exc:
+        raise TypesetError("OFFICE_RENDER_FAILED", f"Cannot create preview directory: {exc}") from exc
+    requested = sorted(set(pages or []))
+    try:
+        config = dict(source=str(path.resolve()), directory=str(batch.resolve()),
+                      pages=requested, dpi=dpi, limit=MAX_PAGES)
+        try:
+            process = subprocess.run(
+                [str(shell), "-NoProfile", "-NonInteractive", "-STA", "-File", str(_WORKER)],
+                input=json.dumps(config), capture_output=True, encoding="utf-8", errors="replace",
+                timeout=120, creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise TypesetError("OFFICE_RENDER_TIMEOUT", "Desktop Office did not finish within 120 seconds.") from exc
+        except OSError as exc:
+            raise TypesetError("OFFICE_RENDERER_UNAVAILABLE", f"Cannot start Windows PowerShell: {exc}") from exc
+        if process.returncode:
+            raise TypesetError("OFFICE_RENDER_FAILED", process.stderr.strip()[:600] or "Office worker failed.")
+        result = json.loads(process.stdout)
+        if "error" in result:
+            raise TypesetError(result["error"], result["message"])
+        total = result["totalPages"]
+        requested = requested or list(range(1, total + 1))
+        entries = []
+        for number in requested[:MAX_PAGES]:
+            target = batch / f"page-{number}.png"
+            with Image.open(target) as image:
+                entries.append(dict(page=number, file=str(target), width=image.width,
+                                    height=image.height, bytes=target.stat().st_size))
+        return dict(source=str(path), format=path.suffix.lower()[1:], totalPages=total, dpi=dpi,
+                    pages=entries, requested=len(requested), omitted=len(requested) - len(entries),
+                    unrenderedPages=requested[MAX_PAGES:])
+    except (OSError, KeyError, ValueError) as exc:
+        shutil.rmtree(batch, ignore_errors=True)
+        raise TypesetError("OFFICE_RENDER_FAILED", f"Invalid native preview: {exc}") from exc
+    except TypesetError:
+        shutil.rmtree(batch, ignore_errors=True)
+        raise

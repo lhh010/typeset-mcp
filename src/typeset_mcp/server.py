@@ -16,6 +16,8 @@ from .errors import TypesetError
 from .guides import list_guides as _list_guides, read_guide as _read_guide
 from .jsonio import json_text
 from .measure import measure_document as _measure_document
+from .office import OFFICE_FORMATS, audit_office
+from .office_render import render_office
 from .mdlint import validate_markdown
 from .convertfigs import convert_figures as _convert_figures
 from .project import typeset_project as _typeset_project
@@ -31,13 +33,14 @@ mcp = MCPServer(
     name="typeset-mcp",
     title="Typeset MCP",
     version=__version__,
-    description="Typeset Markdown documents to PDF with the Typst engine: validate, build, audit, publish.",
+    description="Typeset Markdown to PDF and review PDF, DOCX and PPTX documents.",
     instructions=(
         "Turn one Markdown file into a final PDF. Order: validate_document, "
         "typeset_document, audit_document, render_pages, publish_document; "
         "measure_document estimates layout risks before compiling. Fix error "
         "findings; treat advisory findings as judgment calls. Read guide "
-        "'workflow' before first use and 'authoring' before writing."
+        "'workflow' before first use and 'authoring' before writing. For DOCX or PPTX, "
+        "call audit_document and render_pages directly on the original file."
     ),
 )
 
@@ -114,22 +117,29 @@ def inspect_document(path: str) -> dict:
     return inspect_pdf(resolve(path))
 
 
-@mcp.tool(title="Audit a built PDF", annotations=READ_ONLY, structured_output=False)
+@mcp.tool(title="Audit PDF, Word or PowerPoint", annotations=READ_ONLY, structured_output=False)
 @_tool
 def audit_document(path: str) -> dict:
-    """Audit a built PDF for typography defects.
+    """Audit a PDF for typography defects or review the structure of DOCX/PPTX.
+
+    Word findings locate body paragraphs. PowerPoint findings locate slides.
+    Review Office layout visually using render_pages on the same source.
 
     Findings come from the rendered output: unembedded fonts (error),
     missing text layer (error), text near page edges, orphan headings,
     and blank pages (advisories). Fix errors; weigh advisories against
     what the reader feels. Geometry estimates are approximate by design.
     """
-    return audit_pdf(resolve(path))
+    source = resolve(path)
+    return audit_office(source) if source.suffix.lower() in OFFICE_FORMATS else audit_pdf(source)
 
 
-@mcp.tool(title="Render PDF pages as images", annotations=WRITES, structured_output=False)
+@mcp.tool(title="Render PDF, Word or PowerPoint pages as images", annotations=WRITES, structured_output=False)
 def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> list:
-    """Render pages of a built PDF to PNG files for visual review.
+    """Render PDF pages, Word pages or PowerPoint slides directly to PNG.
+
+    DOCX/PPTX previews use local Windows desktop Office and are stored in a
+    preview batch under <filename>.pages. Page numbers start at one.
 
     Returns the first three page images inline plus a JSON receipt listing
     every rendered file (page, file, width, height). Files land in
@@ -137,7 +147,9 @@ def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> l
     edits and inspect them before publishing; keep dpi between 24 and 400.
     """
     try:
-        receipt = _render_pages(resolve(path), pages, dpi)
+        source = resolve(path)
+        renderer = render_office if source.suffix.lower() in OFFICE_FORMATS else _render_pages
+        receipt = renderer(source, pages, dpi)
     except TypesetError as error:
         return [
             json_text(
