@@ -370,8 +370,26 @@ def _constrain_images(body: str, base_dir: Path, theme: str = "minimal") -> str:
             return match.group(0)
         # Absolute path: resolve and rewrite to a Typst-accessible form
         is_absolute = bool(re.match(r"^(?:[A-Za-z]:[\\/]|/)", raw_path))
+        # ../ paths that escape the base_dir are also "absolute" for our purposes:
+        # resolve them and copy into .typeset-assets so Typst can access them
+        resolved: Path | None = None
+        if not is_absolute and raw_path.startswith("../"):
+            # ../ paths that escape base_dir cannot be read by Typst (root escape).
+            candidate = (base_dir / raw_path).resolve()
+            try:
+                candidate.relative_to(base_dir.resolve())
+            except ValueError:
+                is_absolute = True
+                resolved = candidate
         if is_absolute:
-            resolved = Path(raw_path.replace("\\", "/")).resolve()
+            # Resolve relative to base_dir, never the process CWD: an absolute
+            # or ../ path resolved from CWD points somewhere unrelated.
+            if resolved is None:
+                resolved = Path(raw_path.replace("\\", "/"))
+                if not resolved.is_absolute():
+                    resolved = (base_dir / resolved).resolve()
+                else:
+                    resolved = resolved.resolve()
             if not resolved.is_file():
                 return match.group(0)
             # inside base_dir: rewrite as relative
@@ -383,7 +401,11 @@ def _constrain_images(body: str, base_dir: Path, theme: str = "minimal") -> str:
                 assets = base_dir / ".typeset-assets"
                 assets.mkdir(exist_ok=True)
                 digest = hashlib.sha256(str(resolved).encode()).hexdigest()[:16]
-                target = assets / (digest + resolved.suffix)
+                # Use the REAL format's extension: a JPEG stored as .png makes
+                # Typst fail with "Invalid PNG signature".
+                real_fmt = probe_image(resolved).get("format") or resolved.suffix.lstrip(".")
+                ext = {"jpeg": ".jpg"}.get(real_fmt, resolved.suffix)
+                target = assets / (digest + ext)
                 if not target.exists():
                     shutil.copy2(resolved, target)
                 path = f".typeset-assets/{target.name}"
@@ -394,6 +416,12 @@ def _constrain_images(body: str, base_dir: Path, theme: str = "minimal") -> str:
             return match.group(0)
         info = probe_image(candidate)
         if not info["width"] or not info["height"]:
+            # Unknown dimensions: cannot constrain, but if the path was already
+            # rewritten (escaped ../ or absolute), still emit the accessible path
+            # instead of falling back to the original Typst-inaccessible one.
+            if is_absolute:
+                args = extra if extra else ""
+                return f'#image("{path}"' + (f", {args}" if args else "") + ")"
             return match.group(0)
         aspect = info["width"] / info["height"]
         max_width = min(body_width, body_height * aspect)

@@ -12,6 +12,23 @@ from xml.etree import ElementTree
 SUPPORTED_FORMATS = {"png", "jpg", "jpeg", "gif", "webp", "svg"}
 
 
+def _sniff_format(data: bytes, fallback: str) -> str:
+    """Detect the real image format from magic bytes, not the file extension.
+
+    Screenshot tools often export JPEG data under a .png name; trusting the
+    extension then makes the dimensions unreadable.
+    """
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpeg"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return fallback
+
+
 def probe_image(path: Path) -> dict:
     """Return {"format", "width", "height}; dimensions are None when unknown."""
     fmt = path.suffix.lower().lstrip(".")
@@ -21,6 +38,7 @@ def probe_image(path: Path) -> dict:
         data = path.read_bytes()
     except OSError:
         return {"format": fmt, "width": None, "height": None}
+    fmt = _sniff_format(data, fmt)
     width = height = None
     if fmt == "png" and data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
         width, height = struct.unpack(">II", data[16:24])
