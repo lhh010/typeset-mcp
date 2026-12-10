@@ -36,6 +36,8 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "authorNotes": "map",
     "accent": "str",
     "footer": "str",
+    "style": "str",
+    "fontFamily": "str",
     "keywords": "list",
     "stylesheet": "str|list",
     "buildDir": "str",
@@ -499,7 +501,9 @@ def _check_structure(
                         )
                     )
                 continue
-            candidate = doc_dir / target
+            # Resolve ".." segments so validate agrees with typeset, which
+            # copies such images into .typeset-assets at build time.
+            candidate = (doc_dir / target).resolve()
             if not candidate.is_file():
                 findings.append(
                     Finding(

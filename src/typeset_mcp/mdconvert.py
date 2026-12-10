@@ -43,6 +43,40 @@ HEADING_LINE_RE = re.compile(r"(?m)^= (.+)$")
 MAKE_TITLE_CALL_RE = re.compile(r"(?m)^#doc-make-title\(\)\s*\n?")
 KNOWN_THEMES = ("minimal", "report", "beamer", "homework")
 
+# Font families with real multi-weight support across platforms.
+# Sans is the default: CJK sans + Latin sans keeps inline English, digits and
+# identifiers visually consistent with the Chinese text around them.
+_FONT_FAMILIES = {
+    "sans": (
+        "Noto Sans SC",
+        "PingFang SC",
+        "Microsoft YaHei",
+        "Noto Sans CJK SC",
+        "Source Han Sans SC",
+        "Liberation Sans",
+        "Arial",
+    ),
+    "serif": (
+        "Noto Serif SC",
+        "Source Han Serif SC",
+        "Songti SC",
+        "SimSun",
+        "Times New Roman",
+        "Liberation Serif",
+    ),
+}
+_MONO_FONTS = (
+    "Consolas",
+    "Menlo",
+    "Liberation Mono",
+    "DejaVu Sans Mono",
+    "Noto Sans CJK SC",
+    "Microsoft YaHei",
+)
+# A slightly darker ink for the chapter colour: it must stay readable while
+# still being clearly distinct from black section headings.
+_CHAPTER_INK = "#1d3557"
+
 _THEME_COLORS = {
     "blue": ("#247bbf", "#e8f2fc"),
     "green": ("#2f6d49", "#e8f5ee"),
@@ -87,6 +121,34 @@ def convert_markdown_body(markdown: str) -> str:
     return _DocumentGenerator().generate(fold_image_attrs(document))
 
 def build_preamble(
+    lang: str,
+    numbering: bool,
+    theme: str = "minimal",
+    heading_numbering: bool = True,
+    accent: str = "blue",
+    footer: str = "",
+    title: str = "",
+    author: str = "",
+    font_family: str = "sans",
+    style: str = "classic",
+) -> str:
+    """Return the Typst preamble for a document.
+
+    style="classic" keeps the original look so existing documents do not
+    change; style="modern" layers the redesigned hierarchy on top.
+    """
+    base = _build_theme_preamble(
+        lang, numbering, theme, heading_numbering, accent, footer, title, author
+    )
+    if style != "modern":
+        return base
+    heading_rule = (
+        '"1.1"' if heading_numbering and theme != "beamer" else "none"
+    )
+    return base + _modern_style_block(theme, accent, font_family, heading_rule) + "\n"
+
+
+def _build_theme_preamble(
     lang: str,
     numbering: bool,
     theme: str = "minimal",
@@ -159,6 +221,94 @@ def build_preamble(
 #show raw.where(block: true): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei"), size: 9pt)
 #show raw.where(block: false): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei")){footer_block}
 """
+
+
+
+
+def _typst_font_tuple(names) -> str:
+    return "(" + ", ".join('"%s"' % name for name in names) + ")"
+
+
+def _modern_style_block(theme: str, accent: str, font_family: str, heading_rule: str) -> str:
+    """Typst rules for the modern visual style.
+
+    Design intent: a clear four-step hierarchy that is told apart by size,
+    weight and colour at once (not colour alone), generous three-line tables,
+    and paragraph spacing instead of first-line indents. Chapter headings carry
+    no rule underneath by request.
+    """
+    body_font = _typst_font_tuple(_FONT_FAMILIES.get(font_family, _FONT_FAMILIES["sans"]))
+    mono_font = _typst_font_tuple(_MONO_FONTS)
+    primary, bg = _THEME_COLORS.get(accent, _THEME_COLORS["blue"])
+    # Slides have far more room, so every step is scaled up.
+    slide = theme == "beamer"
+    chapter = 30 if slide else 22
+    section = 24 if slide else 15
+    sub = 19 if slide else 11.5
+    code = 13 if slide else 9
+    # Spacing after a heading is governed by par spacing in Typst, not by
+    # block(below:), so append an explicit gap per level instead. Slides are
+    # omitted: their headings trigger page breaks, which cannot live in a block.
+    heading_gap = (
+        ""
+        if slide
+        else """#show heading: it => {
+  block(above: 1.6em, below: 0pt)[#it]
+}
+#show heading.where(level: 1): it => {
+  block(above: 2.4em, below: 0pt)[#it]
+  v(0.9em)
+}
+#show heading.where(level: 2): it => {
+  block(above: 1.9em, below: 0pt)[#it]
+  v(1.0em)
+}
+#show heading.where(level: 3): it => {
+  block(above: 1.3em, below: 0pt)[#it]
+  v(0.75em)
+}"""
+    )
+    return f"""// ---- typeset-mcp style: modern ({font_family}, accent: {accent}) ----
+#set text(font: {body_font})
+#set par(justify: true, leading: 0.85em, spacing: 0.7em)
+#set heading(numbering: {heading_rule})
+{heading_gap}
+#show heading.where(level: 1): set text(size: {chapter}pt, weight: 700, fill: rgb("{_CHAPTER_INK}"))
+#show heading.where(level: 2): set text(size: {section}pt, weight: 700, fill: rgb("#111111"))
+#show heading.where(level: 3): set text(size: {sub}pt, weight: 700, fill: rgb("{primary}"))
+#show heading.where(level: 4): set text(size: 10.5pt, weight: 700, fill: rgb("#111111"))
+// Three-line table with a tinted header row. Styling must be given to table()
+// as position functions: "show table.header: set table.cell(...)" has no effect
+// in Typst 0.15 because the header is a wrapper, not the cells themselves.
+#set table(
+  inset: (x: 10pt, y: 7pt),
+  fill: (x, y) => if y == 0 {{ rgb("{bg}") }},
+  stroke: (x, y) => if y == 0 {{ (top: 1.1pt + black, bottom: 0.5pt + black) }},
+)
+#show table: set text(size: 10pt)
+#show table.header: set text(weight: 700)
+// Gap after a table is governed by par spacing, so add it explicitly.
+#show table: it => {{
+  block(above: 0.9em, below: 0pt)[
+    #box[
+      #it
+      #v(-0.55em)
+      #line(length: 100%, stroke: 1.1pt)
+    ]
+  ]
+  v(1.1em)
+}}
+#show figure.caption: set text(size: 9pt, fill: luma(100))
+#show figure.caption: set align(left)
+#show figure: set block(above: 1em, below: 1.2em)
+#show raw.where(block: true): set block(fill: rgb("{bg}"), inset: 9pt, radius: 4pt, width: 100%)
+#show raw.where(block: true): set text(font: {mono_font}, size: {code}pt)
+#show raw.where(block: false): set text(font: {mono_font})
+#show link: set text(fill: rgb("{primary}"))
+#set list(indent: 1.4em, body-indent: 0.5em)
+#set enum(indent: 1.4em, body-indent: 0.5em)
+#show list: set block(above: 0.4em, below: 0.4em)
+#show enum: set block(above: 0.4em, below: 0.4em)"""
 
 
 def _escape(value: str) -> str:
@@ -472,6 +622,26 @@ def _strip_leading_heading(body: str, title: str) -> str:
 HEADING_ANY_RE = re.compile(r"(?m)^(={2,6}) (.+)$")
 
 
+MANUAL_NUMBER_RE = re.compile(r"^\d+(\.\d+)*[.、\s]")
+
+
+def _headings_carry_manual_numbers(body: str) -> bool:
+    """True when most headings already start with their own number.
+
+    Documents migrated from LaTeX or exported from editors often keep
+    "2.1 方法" in the heading text. Layering automatic numbering on top
+    prints "2.1 2.1 方法". Treated as the user's intent only when the
+    majority of headings are numbered, so one stray numbered heading does
+    not switch numbering off for the whole document.
+    """
+    # Accept both Markdown ("## ") and Typst ("== ") headings: the check
+    # runs before conversion in some paths and after it in others.
+    headings = re.findall(r"(?m)^(?:={1,6}|#{1,6}) +(.+)$", body)
+    if len(headings) < 2:
+        return False
+    numbered = sum(1 for h in headings if MANUAL_NUMBER_RE.match(h.strip()))
+    return numbered * 2 > len(headings)
+
 def _promote_headings(body: str) -> str:
     """Shift headings up one level when the top level is '=='.
 
@@ -511,9 +681,26 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     if accent not in _THEME_COLORS:
         accent = "blue"
     footer = settings.get("footer") if isinstance(settings.get("footer"), str) else ""
+    style = settings.get("style") if isinstance(settings.get("style"), str) else "classic"
+    if style not in ("classic", "modern"):
+        style = "classic"
+    font_family = (
+        settings.get("fontFamily")
+        if isinstance(settings.get("fontFamily"), str)
+        else "sans"
+    )
+    if font_family not in _FONT_FAMILIES:
+        font_family = "sans"
     theme = settings.get("theme") if isinstance(settings.get("theme"), str) else None
     if theme not in KNOWN_THEMES:
         theme = "minimal"
+    # The user's explicit choice always wins; otherwise avoid doubled numbers
+    # ("2.1 2.1 方法") when the headings already carry their own.
+    numbering_auto = False
+    if "headingNumbering" not in settings and heading_numbering and theme != "beamer":
+        if _headings_carry_manual_numbers(markdown):
+            heading_numbering = False
+            numbering_auto = True
     try:
         body = convert_markdown_body(markdown)
     except Exception as error:  # parser internals raise assorted types
@@ -543,6 +730,8 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
         footer,
         str(resolved or ""),
         str(settings.get("author") or ""),
+        font_family,
+        style,
     )
     if resolved:
         front += _document_block(settings, resolved)

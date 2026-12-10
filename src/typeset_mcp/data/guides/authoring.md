@@ -21,15 +21,38 @@ These are the habits behind `validate_document`, `measure_document`, and
 `title` (str), `subtitle` (str), `author` (str or list), `date`
 (string or unquoted ISO date, both fine), `lang` (str, default zh),
 `theme` (minimal | report | beamer), `numbering` (bool, page numbers,
-default true), `headingNumbering` (bool, section numbers, default true —
-set false when titles carry manual numbers), `keywords` (list of str),
+default true), `headingNumbering` (bool, section numbers, default true — set false when
+titles carry manual numbers; when most headings already start with a number
+and you do not set this key, numbering switches off by itself so numbers
+are not doubled), `style` (classic | modern, see Visual style),
+`fontFamily` (sans | serif, modern style only), `keywords` (list of str),
 `stylesheet` (.typ path or list), `buildDir` (relative directory).
 Unknown keys are advisory findings; wrong types are errors with the
 expected type in the message.
 
+## Visual style
+
+`style: modern` is the redesigned look: chapter headings at 22pt in a dark
+ink, section headings at 15pt black, subheadings in the accent colour, so
+the four levels are told apart by size and weight rather than colour alone.
+Chapter headings carry no rule underneath. Tables become three-line tables
+with a tinted header row, and paragraphs are separated by space instead of
+first-line indents.
+
+- `fontFamily: sans` (default) uses Noto Sans SC with PingFang SC and
+  Microsoft YaHei as fallbacks, so inline English, digits and identifiers
+  match the Chinese text around them.
+- `fontFamily: serif` uses Noto Serif SC for a book-like feel. Screens show
+  it less crisply at body size, and machines without the font fall back to
+  a system serif.
+- Omitting `style` keeps the original look, so existing documents do not
+  change when the server is upgraded.
+
 ## Tables
 
 - Every body row must match the header's column count.
+- Under `style: modern` the header row is tinted and bold automatically;
+  do not hand-format header cells with bold markers.
 - A4 portrait with 2.2 cm margins fits roughly 470pt of table; that is
   comfortable at 4-5 columns. `measure_document` estimates each table's
   width (`estWidthPt`) before you compile.
