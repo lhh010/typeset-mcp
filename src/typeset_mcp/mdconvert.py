@@ -30,6 +30,7 @@ from .citations import (
     resolve_bibliography,
 )
 from .figures import bind_table_captions, convert_figure_refs, convert_figures
+from .tablewidth import constrain_wide_tables
 from .errors import TypesetError
 from .xref import convert_references
 from .imageinfo import probe_image
@@ -297,16 +298,31 @@ def _modern_style_block(theme: str, accent: str, font_family: str, heading_rule:
 #show table: set text(size: 10pt)
 #show table.header: set text(weight: 700)
 // Gap after a table is governed by par spacing, so add it explicitly.
-// The closing rule is drawn inside a shrink-to-fit box so it spans exactly
-// the table's width. line(100%) resolves against the OUTER available width,
-// not the box, so the table is measured first and the rule sized to match.
+// A table is measured against the available width. When it fits, it is
+// shrink-wrapped and the closing rule is drawn to match. The too-wide branch
+// is a safety net: cells without break opportunities (long identifiers with
+// no spaces) can exceed the text area, and constraining the block keeps the
+// table anchored to the margins.
 #show table: it => {{
   v(0.9em)
   context {{
-    let w = measure(it).width
-    box(width: w, it)
-    v(-0.55em)
-    line(length: w, stroke: 1.1pt)
+    // `layout` hands the available width to a callback as a dictionary.
+    layout(avail => {{
+      let natural = measure(it).width
+      if natural <= avail.width {{
+        // Fits: shrink-wrap it and draw the closing rule to match.
+        box(width: natural, it)
+        v(-0.55em)
+        line(length: natural, stroke: 1.1pt)
+      }} else {{
+        // Too wide. The column widths were already constrained on the source
+        // text (see tablewidth.py): a show rule cannot rebuild a table,
+        // because Typst exposes no `cells` field. Keep the table anchored.
+        block(width: avail.width, it)
+        v(-0.55em)
+        line(length: avail.width, stroke: 1.1pt)
+      }}
+    }})
   }}
   v(1.1em)
 }}
@@ -751,6 +767,8 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     body = convert_figures(body, lang)
     body = bind_table_captions(body, lang)
     body = convert_figure_refs(body)
+    if style == "modern":
+        body = constrain_wide_tables(body)
     # Citations come last: they turn escaped "[@key]" into #cite(<key>).
     if bib_path is not None or bib_placeholder in body:
         body = convert_citations(body)
