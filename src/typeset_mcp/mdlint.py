@@ -38,6 +38,8 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "footer": "str",
     "style": "str",
     "fontFamily": "str",
+    "bibStyle": "str",
+    "bibTitle": "str",
     "keywords": "list",
     "stylesheet": "str|list",
     "buildDir": "str",

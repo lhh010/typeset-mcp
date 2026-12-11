@@ -21,6 +21,14 @@ from md2typst.ast import Node, Strong, Text
 from md2typst.image_attrs import fold_image_attrs
 
 from .columns import convert_columns
+from .citations import (
+    BIB_PLACEHOLDER,
+    bibliography_block,
+    convert_citations,
+    has_citations,
+    resolve_bibliography,
+)
+from .figures import bind_table_captions, convert_figure_refs, convert_figures
 from .errors import TypesetError
 from .xref import convert_references
 from .imageinfo import probe_image
@@ -288,14 +296,17 @@ def _modern_style_block(theme: str, accent: str, font_family: str, heading_rule:
 #show table: set text(size: 10pt)
 #show table.header: set text(weight: 700)
 // Gap after a table is governed by par spacing, so add it explicitly.
+// The closing rule is drawn inside a shrink-to-fit box so it spans exactly
+// the table's width. line(100%) resolves against the OUTER available width,
+// not the box, so the table is measured first and the rule sized to match.
 #show table: it => {{
-  block(above: 0.9em, below: 0pt)[
-    #box[
-      #it
-      #v(-0.55em)
-      #line(length: 100%, stroke: 1.1pt)
-    ]
-  ]
+  v(0.9em)
+  context {{
+    let w = measure(it).width
+    box(width: w, it)
+    v(-0.55em)
+    line(length: w, stroke: 1.1pt)
+  }}
   v(1.1em)
 }}
 #show figure.caption: set text(size: 9pt, fill: luma(100))
@@ -701,6 +712,13 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
         if _headings_carry_manual_numbers(markdown):
             heading_numbering = False
             numbering_auto = True
+    # Citations: swap the ::: bibliography block for a placeholder before
+    # conversion (so md2typst does not mangle the directive), then restore
+    # it as a Typst bibliography call and turn [@key] into #cite(<key>).
+    bib_placeholder = BIB_PLACEHOLDER
+    bib_path = None
+    if has_citations(markdown):
+        markdown, bib_path = resolve_bibliography(markdown, Path(base_dir) if base_dir else Path("."))
     try:
         body = convert_markdown_body(markdown)
     except Exception as error:  # parser internals raise assorted types
@@ -716,6 +734,22 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
         body = _constrain_images(body, Path(base_dir), theme)
     body = convert_columns(body, theme)
     body = convert_references(body)
+    # Numbered figures and tables: wrap first, then bind table captions,
+    # then turn {{@label}} references into Typst refs. Order matters: the
+    # reference pass must see the labels the first two passes create.
+    body = convert_figures(body, lang)
+    body = bind_table_captions(body, lang)
+    body = convert_figure_refs(body)
+    # Citations come last: they turn escaped "[@key]" into #cite(<key>).
+    if bib_path is not None or bib_placeholder in body:
+        body = convert_citations(body)
+        bib_call = bibliography_block(
+            bib_path,
+            lang,
+            settings.get("bibStyle"),
+            settings.get("bibTitle"),
+        )
+        body = body.replace(bib_placeholder, bib_call)
 
     title = settings.get("title")
     heading = HEADING_LINE_RE.search(body)

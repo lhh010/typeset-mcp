@@ -143,6 +143,54 @@ As described in {{@method}}, we use...
 
 References render as "Section 2" style (requires `headingNumbering: true`, the default).
 
+## Figures and tables
+
+Give a figure a label and it is numbered automatically; the alt text
+becomes its caption. Put a caption line starting with `:` under a table to
+number the table. Refer to either with the same `{{@label}}` syntax.
+
+```markdown
+![System architecture](arch.png){#fig-arch}
+
+As {{@fig-arch}} shows, the system has two layers.
+
+| Method | Accuracy |
+|---|---|
+| Baseline | 0.81 |
+
+: Accuracy of each method {#tbl-acc}
+
+Results are listed in {{@tbl-acc}}.
+```
+
+- Numbers ("图 1", "表 1") come from Typst, so inserting a figure never
+  breaks later references. Captions in English documents read "Figure 1".
+- A figure without a label is not numbered and keeps no caption.
+- Do not hand-write "图 1" in the text; use `{{@label}}` so it stays correct.
+
+## Citations
+
+Cite with Pandoc's bracket syntax and point at a `.bib` file:
+
+```markdown
+TCP is specified in [@postel1981]; see also [@langley2004].
+
+Both works [@postel1981; @langley2004] motivate this design.
+
+::: bibliography refs.bib
+:::
+```
+
+The bibliography is generated where the block stands, titled "参考文献"
+in Chinese documents and "References" in English ones. Set
+`bibStyle: ieee | apa | gb-7714-2015-numeric` in frontmatter to override
+the default (GB/T 7714 for zh, IEEE for en), and `bibTitle` to rename it.
+
+- `[text][1]` is a reference-style link, not a citation; only `@key` inside
+  brackets cites.
+- Keep the `.bib` file inside the document's directory: the path is resolved
+  relative to the Markdown file.
+
 ## Two-column layouts
 
 Use container syntax for side-by-side content:
