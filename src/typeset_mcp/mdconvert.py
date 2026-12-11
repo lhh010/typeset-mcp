@@ -21,6 +21,7 @@ from md2typst.ast import Node, Strong, Text
 from md2typst.image_attrs import fold_image_attrs
 
 from .columns import convert_columns
+from .covers import build_cover, choose_layout
 from .citations import (
     BIB_PLACEHOLDER,
     bibliography_block,
@@ -323,8 +324,10 @@ def _modern_style_block(theme: str, accent: str, font_family: str, heading_rule:
 
 
 def _escape(value: str) -> str:
+    # "#" starts code in Typst, so a title such as "C# 笔记" would break.
     return (
         value.replace("\\", "\\\\")
+        .replace("#", "\\#")
         .replace('"', '\\"')
         .replace("@", "\\@")
     )
@@ -349,8 +352,11 @@ def _document_block(settings: dict, title: str | None) -> str:
     return "#set document(" + ", ".join(parts) + ")\n"
 
 
-def _cover_block(title, subtitle, author, date, sizes=(26, 14, 12), author_notes=None) -> str:
-    notes = author_notes if isinstance(author_notes, dict) else {}
+def _author_markup(settings: dict) -> str:
+    """Author names joined with commas, each carrying its cover footnote."""
+    author = settings.get("author")
+    notes = settings.get("authorNotes")
+    notes = notes if isinstance(notes, dict) else {}
     if isinstance(author, list):
         names = [str(part).strip() for part in author]
     elif isinstance(author, str):
@@ -365,7 +371,12 @@ def _cover_block(title, subtitle, author, date, sizes=(26, 14, 12), author_notes
             rendered.append(f"{_escape(clean)}#footnote[{_escape(note)}]")
         elif clean:
             rendered.append(_escape(clean))
-    author = ", ".join(rendered)
+    return ", ".join(rendered)
+
+
+def _cover_block(title, subtitle, author, date, sizes=(26, 14, 12), author_notes=None) -> str:
+    notes = author_notes if isinstance(author_notes, dict) else {}
+    author = _author_markup({"author": author, "authorNotes": notes})
     title_size, subtitle_size, meta_size = sizes
     lines = [
         "#align(center + horizon)[",
@@ -789,16 +800,15 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
             author = settings.get("author") if settings.get("author") else ""
             date = str(settings["date"]) if settings.get("date") else ""
             outline_title = "目录" if lang == "zh" else "Contents"
-            cover = (
-                _cover_block(
-                    resolved,
-                    subtitle,
-                    author,
-                    date,
-                    author_notes=settings.get("authorNotes"),
-                )
-                + f"\n#outline(title: [{outline_title}], depth: 2)\n#pagebreak()\n"
-            )
+            # Covers come from covers.py, which picks a layout from the
+            # metadata (or the `cover` key). The minimal layout is a heading
+            # rather than its own page, so it takes no outline and no break.
+            layout = choose_layout(settings)
+            cover = build_cover(settings, resolved)
+            if layout != "minimal":
+                cover += f"\n#outline(title: [{outline_title}], depth: 2)\n#pagebreak()\n"
+            else:
+                cover += "\n"
         return front + "\n" + cover + "\n" + body
     if theme == "beamer":
         cover = ""

@@ -48,6 +48,27 @@ first-line indents.
 - Omitting `style` keeps the original look, so existing documents do not
   change when the server is upgraded.
 
+## Covers
+
+`cover` selects a cover layout for the `report` theme:
+
+| Layout | Look | Use it for |
+|---|---|---|
+| `plain` | Title, subtitle, author and date, centred | Short reports |
+| `course` | Title, then a label/value block for course, student and date | Homework and lab reports |
+| `titlepage` | Title at the top, author/institution/date at the bottom | Theses and long reports |
+| `minimal` | Title and one subtitle line, no page of its own | Cheatsheets and handouts |
+
+Omit `cover` and the layout is inferred: a document with any of `course`,
+`institution`, `department`, `studentId` or `instructor` gets the course cover;
+everything else gets `plain`. Both keep a cover page and an outline, so the
+document's structure does not change. `minimal` and `titlepage` are never
+inferred: ask for them explicitly.
+
+- `minimal` takes no page and no outline, so a one-page sheet stays one page.
+- `titlepage` also shows `reportNo` when present.
+- `cover` only applies to `theme: report`; beamer and homework ignore it.
+
 ## Tables
 
 - Every body row must match the header's column count.
