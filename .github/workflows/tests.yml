@@ -35,6 +35,12 @@ jobs:
       - name: Install
         run: pip install -e .
 
+      - name: Install CJK fonts for PDF rendering and text extraction
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+
       - name: Pre-download Typst packages
         run: |
           mkdir -p .typst/cache

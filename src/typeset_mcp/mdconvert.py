@@ -99,8 +99,11 @@ def _literal(node: Node) -> str:
 
 class _DocumentGenerator(md2typst.TypstGenerator):
     galleries = None
+    breaks = ()
 
     def visit_Paragraph(self, node: Paragraph) -> str:
+        if id(node) in self.breaks:
+            return "#pagebreak(weak: true)"
         if self.galleries and id(node) in self.galleries:
             return render_gallery(self.galleries[id(node)], self, self.theme)
         return super().visit_Paragraph(node)
@@ -188,15 +191,23 @@ class _ModernGenerator(_DocumentGenerator):
         return f'#ts-alert(rgb("{ink}"), [{zh if self.lang == "zh" else en}])[\n{content}\n]'
 
 
+def page_breaks(document):
+    """Only standalone top-level directives. Fenced and inline examples stay literal."""
+    return {id(node) for node in document.children if isinstance(node, Paragraph)
+            and len(node.children) == 1 and _literal(node.children[0]).strip() == "::: pagebreak"}
+
+
 def convert_markdown_body(markdown: str, *, modern: bool = False, lang: str = "zh",
-                          base_dir=None, theme="minimal", image_layout="single") -> str:
+                          base_dir=None, theme="minimal", image_layout="single", long_images="fit") -> str:
     document = fold_image_attrs(md2typst.get_parser().parse(markdown))
     generator = _ModernGenerator(lang) if modern else _DocumentGenerator()
     if base_dir is not None and "![" in markdown:
         generator.theme = theme
-        document, plans = plan_document(document, Path(base_dir), theme, image_layout)
-        if image_layout in ("auto", "pairs"):
-            generator.galleries = plans
+        generator.base_dir = Path(base_dir)
+        document, plans = plan_document(document, generator.base_dir, theme, image_layout, long_images)
+        generator.galleries = {key: rows for key, rows in plans.items()
+                               if image_layout in ("auto", "pairs") or rows[0][0].strips}
+    generator.breaks = page_breaks(document)
     return generator.generate(document)
 
 def build_preamble(
@@ -883,7 +894,10 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
         body = convert_markdown_body(
             markdown, modern=enhanced, lang=lang, base_dir=base_dir,
             theme=theme, image_layout=settings.get("imageLayout", "single"),
+            long_images=settings.get("longImages", "fit"),
         )
+    except TypesetError:
+        raise
     except Exception as error:  # parser internals raise assorted types
         raise TypesetError("CONVERT_FAILED", f"markdown conversion failed: {error}") from error
     # md2typst renders its own title block from frontmatter title keys; the

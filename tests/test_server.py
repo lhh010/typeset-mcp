@@ -184,6 +184,13 @@ class ServerRoundTripTest(unittest.IsolatedAsyncioTestCase):
                     self.assertLessEqual(
                         len([b for b in rendered.content if b.type == "image"]), 3
                     )
+                    overview = await session.call_tool(
+                        "render_pages", {"path": str(pdf), "contact_sheet": True, "dpi": 60}
+                    )
+                    sheet = json.loads(_text(overview))["contactSheet"]
+                    self.assertEqual(sheet["pages"], list(range(1, info["pages"] + 1)))
+                    self.assertTrue(Path(sheet["file"]).is_file())
+                    self.assertEqual(sum(b.type == "image" for b in overview.content), 1)
 
                     payload = json.loads(
                         _text(

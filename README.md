@@ -53,7 +53,7 @@ Or with uv:
 | Tool | What it does |
 |---|---|
 | `validate_document` | Lint Markdown: frontmatter, headings, code fences, tables, images, links |
-| `measure_document` | Pre-compile estimates: table/code/image widths vs text area |
+| `measure_document` | Estimate pages in reading order and flag wide tables, code and images before compiling |
 | `typeset_document` | Compile one .md to a draft PDF (`.build.pdf`) |
 | `typeset_project` | Build multi-chapter projects from a YAML manifest |
 | `audit_document` | Check PDF typography or inspect DOCX/PPTX source structure |
@@ -171,8 +171,27 @@ standalone screenshots in each section. At equal capture zoom, text in
 400 px and 600 px wide crops stays the same size. Both crops shrink
 together when needed. Galleries share that scale within each group.
 Very different resolutions, panoramas and long captures fit separately.
+For mixed documents, `measure_document` estimates page use in reading order.
+It accounts for page furniture, column breaks, gallery rows, split captures,
+code blocks and tables with wrapped text or embedded images. Each table
+reports `rows` (including the header) and `estHeightPt` before any repeated
+headers. The estimate requires no compilation. Fonts, floating figures,
+custom styles and final pagination can change the result. Use the compiled
+PDF's page count for a hard page limit.
+
 Set explicit dimensions for individual exceptions. `measure_document`
 reports fitted sizes in `images` and gallery geometry in `imageRows`.
+
+### Long screenshots and page review
+
+- Add `longImages: split` to the frontmatter to break a tall screenshot
+  into numbered, readable pieces. Keep the image alone in its paragraph
+  and omit width and height. The default `fit` keeps every image intact.
+- Put `::: pagebreak` on a line with blank lines above and below it to
+  start a new page. Repeated breaks collapse without adding blank pages.
+- Call `render_pages(path="report.build.pdf", contact_sheet=True)` to see
+  a single numbered overview of the batch. Open individual page PNGs
+  from the same receipt to check fine details.
 
 `audit_document` returns `quality.score` (0–100) for PDFs. The
 `deductions` array gives reason codes, affected page counts, up to twelve

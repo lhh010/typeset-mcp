@@ -23,7 +23,10 @@ means the server could not complete the check.
 2. `validate_document` — fix every **error** finding. **Advisory**
    findings are judgment calls: read, decide, move on.
    `measure_document` adds write-time estimates (table/code/image widths,
-   rough page count) when you are planning a dense document.
+   rough page count) when you are planning a dense document. It places
+   image rows, table rows and text in reading order. Check `tables[].rows`
+   (header included) and `estHeightPt` for tall tables. Confirm any page
+   limit with the compiled PDF, especially for floats or custom styles.
 3. `typeset_document` — validates again, then builds
    `<stem>.build.typ` and `<stem>.build.pdf` beside the document. The
    generated Typst source is readable; inspect it when a compile fails.
@@ -36,7 +39,11 @@ means the server could not complete the check.
    default 110dpi can mislead a visual review. For a complete review,
    pass a nonempty `unrenderedPages` back as `pages` until none remain.
    Each batch holds at most 24 pages. PDF batches reserve the last slot
-   for the final requested page.
+   for the final requested page. Pass `contact_sheet=true` for a single
+   overview inline. `contactSheet.file` contains the preview and
+   `contactSheet.pages` lists the physical page numbers. Individual page
+   PNGs remain available under `pages`. Check split captures at full size
+   where one numbered section continues into the next.
 6. `publish_document` — copies the draft to its final file. Parameters:
    `path` (the draft `.build.pdf`), `output` (the final file),
    `replace` (overwrite a differing target), `expected_fingerprint`

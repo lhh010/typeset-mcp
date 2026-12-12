@@ -82,7 +82,8 @@ def typeset_project(manifest_path: Path):
         body, _fm = _strip_chapter(text)
         # full conversion pipeline (same as markdown_to_typst)
         typst_body = convert_markdown_body(body, modern=modern, lang=lang, base_dir=base_dir,
-                                           theme=theme, image_layout=config.get("imageLayout", "single"))
+                                           theme=theme, image_layout=config.get("imageLayout", "single"),
+                                           long_images=config.get("longImages", "fit"))
         typst_body = _decode_image_paths(typst_body, base_dir)
         typst_body = _fix_big_delimiters(typst_body)
         typst_body = _escape_tildes(typst_body)

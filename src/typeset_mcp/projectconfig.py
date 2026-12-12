@@ -39,6 +39,7 @@ ALLOWED_KEYS = {
     "outline",
     "pagination",
     "imageLayout",
+    "longImages",
     "affiliation",
     "numbering",
     "keywords",

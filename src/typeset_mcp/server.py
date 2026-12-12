@@ -24,7 +24,7 @@ from .convertfigs import convert_figures as _convert_figures
 from .project import typeset_project as _typeset_project
 from .template import create_project as _create_project
 from .publish import publish
-from .render import render_pages as _render_pages
+from .render import add_contact_sheet, render_pages as _render_pages
 from .workspace import resolve
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -96,6 +96,8 @@ def typeset_document(path: str) -> dict:
     and pagination: balanced to compare spacing on multipage documents.
     Reports default to cover A (formal). B accepts a technical coverImage,
     C uses a dark background. Unsized screenshots share a scale by section.
+    Use longImages: split to paginate scrolling captures or put ::: pagebreak
+    in its own paragraph to start a new page.
 
     Runs validation first and refuses to build while error findings
     exist (re-run validate_document for the list). Writes the draft pair
@@ -112,11 +114,13 @@ def typeset_document(path: str) -> dict:
 def measure_document(path: str) -> dict:
     """Estimate layout risks before compiling.
 
-    Returns table widths, code line widths, image sizes, and a rough page
-    count, each compared against the text area (textWidthPt). Run it when
+    estimatedPages models reading order, columns, images and table rows.
+    Tables include rows (header included) and estHeightPt. Check the
+    compiled page count for strict limits. Run this read-only tool when
     planning a long or dense document; risks name TABLE_TOO_WIDE,
     CODE_LINE_TOO_LONG, and IMAGE_TOO_WIDE with line numbers. imageRows
-    gives planned point sizes for auto and pairs layouts.
+    gives planned point sizes for auto and pairs layouts. See images[].parts
+    for split captures and manualBreaks for explicit page breaks.
     """
     return _measure_document(resolve(path))
 
@@ -147,13 +151,16 @@ def audit_document(path: str) -> dict:
 
 
 @mcp.tool(title="Render PDF, Word or PowerPoint pages as images", annotations=WRITES, structured_output=False)
-def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> list:
+def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110,
+                 contact_sheet: bool = False) -> list:
     """Render PDF pages, Word pages or PowerPoint slides directly to PNG.
 
     DOCX/PPTX previews use local Windows desktop Office and are stored in a
     preview batch under <filename>.pages. Page numbers start at one.
 
-    Returns the first three page images inline plus a JSON receipt listing
+    Set contact_sheet=true for one numbered overview of the batch inline
+    and a contactSheet entry. Individual PNGs are still saved. By default
+    returns the first three page images inline plus a JSON receipt listing
     every rendered file (page, file, width, height). At most 24 pages
     are rendered per call. Pass unrenderedPages as pages to continue
     when nonempty. PDF batches include the last requested page. Files land in
@@ -164,6 +171,8 @@ def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> l
         source = resolve(path)
         renderer = render_office if source.suffix.lower() in OFFICE_FORMATS else _render_pages
         receipt = renderer(source, pages, dpi)
+        if contact_sheet:
+            add_contact_sheet(receipt)
     except TypesetError as error:
         return [
             _receipt(
@@ -174,7 +183,8 @@ def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> l
                 }
             )
         ]
-    inline = [Image(path=entry["file"]) for entry in receipt["pages"][:3]]
+    previews = [receipt["contactSheet"]] if "contactSheet" in receipt else receipt["pages"][:3]
+    inline = [Image(path=entry["file"]) for entry in previews]
     return [_receipt({"ok": True, **receipt}), *inline]
 
 

@@ -62,6 +62,36 @@ text-heavy screenshots at the delivery size.
 ![Segmentation mask](mask.png)
 ```
 
+### Scrolling captures
+
+Set `longImages: split` for scrolling captures of terminals or web pages.
+It applies to a standalone, unsized PNG, JPEG or WebP at least twice as
+tall as it is wide when the fitted image would exceed 96% of the usable
+height. Slides, inline images, tables and explicit dimensions keep their
+usual sizing. The default `longImages: fit` fits the original on one page.
+
+`measure_document` reports `images[].parts` for a planned split. The fitted
+height is the sum before seam overlap. Measuring creates no images.
+During compilation the engine looks for quiet rows near each cut. If no
+gap is available, adjacent pieces overlap by up to 32 source pixels.
+Review seams at full size. The original stays intact. Numbered PNG pieces
+are cached in `.typeset-assets/`. One capture is limited to 80 megapixels
+and 24 pieces. Longer captures scale down to the piece limit.
+
+### Manual page breaks
+
+Put `::: pagebreak` in a standalone paragraph with a blank line on either
+side. A break at a page boundary is harmless. Repeated breaks do not
+force empty pages. Fenced code and inline examples stay literal.
+
+```markdown
+![Test run](terminal.png)
+
+::: pagebreak
+
+## Appendix
+```
+
 `pagination: balanced` compares normal, compact and open paragraph spacing.
 It never changes the font size or an author's specified image dimensions.
 The default is `normal`. Slides retain their section breaks. Short styled

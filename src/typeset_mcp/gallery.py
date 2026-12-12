@@ -11,6 +11,7 @@ from md2typst.ast import Emphasis, HardBreak, Heading, Image, Paragraph, SoftBre
 
 from .imageinfo import probe_image
 from .layout import TEXT_WIDTH_PT, image_area
+from .longimages import StripPlan, materialize, plan_strips
 
 GAP = 12
 
@@ -21,13 +22,14 @@ class Picture:
     width: float
     height: float
     caption: Paragraph | None = None
+    strips: StripPlan | None = None
 
     @property
     def aspect(self):
         return self.width / self.height
 
 
-def _pictures(node, base: Path, *, raster_only=False) -> list[Picture]:
+def _pictures(node, base: Path, *, raster_only=False, split_area=None) -> list[Picture]:
     if not isinstance(node, Paragraph):
         return []
     result = []
@@ -45,7 +47,12 @@ def _pictures(node, base: Path, *, raster_only=False) -> list[Picture]:
         info = probe_image(path)
         if not info["width"] or not info["height"] or (raster_only and info["format"] == "svg"):
             return []
-        result.append(Picture(child, info["width"] * 0.75, info["height"] * 0.75))
+        w, h = info["width"] * .75, info["height"] * .75
+        if split_area and len(node.children) == 1 and info["format"] in ("png", "jpeg", "webp"):
+            strips = plan_strips(path, w, h, *split_area)
+            if strips:
+                return [Picture(child, strips.width, strips.height, strips=strips)]
+        result.append(Picture(child, w, h))
     return result
 
 
@@ -99,7 +106,7 @@ def _fit_rows(rows, width, height):
              for p in row] for row, scale in zip(rows, scales)]
 
 
-def _single_sections(doc, base, width, height, slide):
+def _single_sections(doc, base, width, height, slide, split_area):
     """Scale standalone raster images in place. Captions and prose stay put."""
     plans = {}
     sizes = {}
@@ -130,22 +137,28 @@ def _single_sections(doc, base, width, height, slide):
                 flush()
                 in_columns = first.content.strip().startswith("::: columns")
             elif not in_columns:
-                section.extend(_pictures(node, base, raster_only=True))
+                pictures = _pictures(node, base, raster_only=True, split_area=split_area)
+                if pictures and pictures[0].strips:
+                    flush()
+                    plans[id(node)] = [pictures]
+                else:
+                    section.extend(pictures)
     flush()
     if not sizes:
         return doc, plans
     children = tuple(
         replace(node, children=tuple(sizes.get(id(c), c) for c in node.children))
-        if isinstance(node, Paragraph) else node for node in doc.children
+        if isinstance(node, Paragraph) and id(node) not in plans else node for node in doc.children
     )
     return replace(doc, children=children), plans
 
 
-def plan_document(doc, base: Path, theme: str, mode: str):
+def plan_document(doc, base: Path, theme: str, mode: str, long_images="fit"):
     """Merge only adjacent top-level image paragraphs. Return the AST and row plans."""
     width, height = image_area(theme)
+    split_area = (width, height) if long_images == "split" and theme != "beamer" else None
     if mode == "single":
-        return _single_sections(doc, base, width, height, theme == "beamer")
+        return _single_sections(doc, base, width, height, theme == "beamer", split_area)
     children = []
     plans = {}
     pending = []
@@ -185,8 +198,12 @@ def plan_document(doc, base: Path, theme: str, mode: str):
                 in_columns = True
             elif marker == ":::":
                 in_columns = False
-        pictures = [] if in_columns else _pictures(node, base)
-        if pictures:
+        pictures = [] if in_columns else _pictures(node, base, split_area=split_area)
+        if pictures and pictures[0].strips:
+            flush()
+            children.append(node)
+            plans[id(node)] = [pictures]
+        elif pictures:
             pending.extend(pictures)
         elif (theme == "academic" and len(pending) == 1 and pending[0].aspect >= 1.8
               and pending[0].width > width and _is_caption(node, pending[0].node.alt)):
@@ -211,7 +228,7 @@ def _is_caption(node, alt):
 def describe(plans):
     return [
         [{"path": urllib.parse.unquote(p.node.url), "widthPt": round(p.width, 2), "heightPt": round(p.height, 2),
-          "spansColumns": p.caption is not None}
+          "spansColumns": p.caption is not None, **({"parts": p.strips.count} if p.strips else {})}
          for p in row]
         for rows in plans.values() for row in rows
     ]
@@ -219,6 +236,16 @@ def describe(plans):
 
 def render_gallery(rows, generator, theme):
     first = rows[0][0]
+    if first.strips:
+        paths = materialize(first.strips, generator.base_dir)
+        caption = generator.visit_Text(Text(content=first.node.alt))
+        blocks = []
+        for i, path in enumerate(paths, 1):
+            part = replace(first.node, url=path, width=f"{first.width:.4f}pt")
+            blocks.append("#block(breakable: false, width: 100%)[#align(center)["
+                          + generator.visit_Image(part)
+                          + f"\n#v(4pt)\n#text(size: 9pt)[{caption} ({i}/{len(paths)})]]]")
+        return "\n\n".join(blocks)
     if first.caption is not None:
         image = generator.visit_Image(replace(first.node, width="100%"))
         caption = generator.visit(first.caption)

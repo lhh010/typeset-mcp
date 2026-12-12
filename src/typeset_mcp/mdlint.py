@@ -50,6 +50,7 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "affiliation": "str",
     "pagination": "str",
     "imageLayout": "str",
+    "longImages": "str",
     "course": "str",
     "institution": "str",
     "department": "str",
@@ -317,6 +318,7 @@ def _split_frontmatter(text: str, findings: list[Finding]) -> tuple[dict, str, i
 
 def _check_frontmatter(frontmatter: dict, findings: list[Finding]) -> None:
     for key, options in (("pagination", ("normal", "balanced")),
+                         ("longImages", ("fit", "split")),
                          ("imageLayout", ("single", "auto", "pairs"))):
         if isinstance(frontmatter.get(key), str) and frontmatter[key] not in options:
             findings.append(Finding("LAYOUT_OPTION", "error", 1,

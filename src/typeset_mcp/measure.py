@@ -12,19 +12,17 @@ portrait with a content-height page model.
 
 from __future__ import annotations
 
-import math
 import re
 import urllib.parse
-from collections import Counter
 from pathlib import Path
 
 import md2typst
 from md2typst.image_attrs import fold_image_attrs
 
 from .errors import TypesetError
-from .covers import choose_layout
 from .imageinfo import probe_image
 from .gallery import describe, plan_document
+from .pageestimate import estimate_pages
 from .layout import (
     BEAMER_BODY_SIZE_PT,
     BEAMER_CODE_SIZE_PT,
@@ -32,10 +30,8 @@ from .layout import (
     BEAMER_PAGE_HEIGHT_PT,
     BEAMER_TEXT_WIDTH_PT,
     BODY_SIZE_PT,
-    CJK_EM,
     CODE_SIZE_PT,
     LATIN_EM,
-    LINE_HEIGHT_EM,
     MARGIN_Y_PT,
     PAGE_HEIGHT_PT,
     image_area,
@@ -45,7 +41,6 @@ from .mdlint import (
     IMAGE_RE,
     KNOWN_THEMES,
     TABLE_SEP_RE,
-    _cells,
     _split_frontmatter,
     validate_markdown,
 )
@@ -71,55 +66,24 @@ def _geometry(theme: str) -> dict:
     }
 
 
-def _text_width_pt(text: str, size: float) -> float:
-    units = sum(CJK_EM if ord(char) >= 0x2E80 else LATIN_EM for char in text)
-    return units * size
-
-
-def _measure_tables(body: str, base: int, doc_dir: Path, geo: dict) -> list[dict]:
-    tables: list[dict] = []
-    lines = body.splitlines()
-    in_table = False
-    start_line = 0
-    col_widths: list[float] = []
-    cell_pad = 12.0  # typst table cell padding, both sides combined
-    body_size = geo["bodySizePt"]
-    text_width = geo["textWidthPt"]
-
-    def close_table() -> None:
-        estimated = sum(col_widths) + cell_pad * len(col_widths)
-        tables.append(
-            {
-                "line": start_line,
-                "columns": len(col_widths),
-                "estWidthPt": round(estimated, 1),
-                "fits": estimated <= text_width,
-            }
-        )
-
-    for index, line in enumerate(lines, start=1):
-        if in_table:
-            if "|" in line and line.strip():
-                cells = _cells(line)
-                for position, cell in enumerate(cells):
-                    if position < len(col_widths):
-                        col_widths[position] = max(
-                            col_widths[position],
-                            _text_width_pt(cell.strip(), body_size),
-                        )
-            else:
-                close_table()
-                in_table = False
+def _table_lines(body: str, base: int):
+    """The parsed tables supply the cells but have no source coordinates."""
+    fence = ""
+    previous = ""
+    for index, raw in enumerate(body.splitlines(), start=base + 1):
+        line = raw.lstrip(" >\t")
+        if fence:
+            if line.startswith(fence):
+                fence = ""
             continue
-        separator = TABLE_SEP_RE.match(line) and "-" in line and "|" in line
-        if separator and index >= 2 and "|" in lines[index - 2]:
-            header = _cells(lines[index - 2])
-            col_widths = [_text_width_pt(cell.strip(), body_size) for cell in header]
-            start_line = base + index - 1
-            in_table = bool(col_widths)
-    if in_table:
-        close_table()
-    return tables
+        match = FENCE_RE.match(line)
+        if match:
+            fence = match.group(1)
+            previous = ""
+            continue
+        if "|" in previous and "|" in line and TABLE_SEP_RE.match(line):
+            yield index - 1
+        previous = line
 
 
 def _measure_code(body: str, base: int, geo: dict) -> list[dict]:
@@ -196,71 +160,6 @@ def _measure_images(body: str, base: int, doc_dir: Path, geo: dict) -> list[dict
     return images
 
 
-def _count_h2(body: str) -> int:
-    fence = ""
-    count = 0
-    for line in body.splitlines():
-        if fence:
-            if line.startswith(fence[:3]):
-                fence = ""
-            continue
-        match = FENCE_RE.match(line)
-        if match:
-            fence = match.group(1)[:3]
-            continue
-        if line.startswith("## ") or line.startswith("##\t"):
-            count += 1
-    return count
-
-
-def _estimate_pages(
-    body: str, tables: list[dict], code: list[dict], images: list[dict], geo: dict,
-    rows: list[list[dict]],
-) -> int:
-    fence = ""
-    content_height = 0.0
-    body_size = geo["bodySizePt"]
-    code_size = geo["codeSizePt"]
-    text_width = geo["textWidthPt"]
-    for line in body.splitlines():
-        if fence:
-            if line.startswith(fence[:3]):
-                fence = ""
-            continue
-        if FENCE_RE.match(line):
-            fence = FENCE_RE.match(line).group(1)[:3]
-            continue
-        stripped = IMAGE_RE.sub("", line).strip()
-        if not stripped:
-            continue
-        if stripped.startswith("|"):
-            continue  # tables measured separately
-        if stripped.startswith("#"):
-            content_height += 34.0  # heading line box
-            continue
-        est = _text_width_pt(stripped, body_size)
-        lines_needed = max(1, math.ceil(est / text_width))
-        line_height = 1.25 if geo["theme"] == "academic" else LINE_HEIGHT_EM
-        content_height += lines_needed * body_size * line_height
-    for block in code:
-        content_height += block["lines"] * code_size * 1.6 + 16.0
-    for _table in tables:
-        content_height += 26.0  # one representative row; content already counted
-    planned = Counter()
-    for row in rows:
-        planned.update(p["path"] for p in row)
-        span = 2 if row[0]["spansColumns"] else 1
-        content_height += (max(p["heightPt"] for p in row) + 18) * span
-    for image in images:
-        path = urllib.parse.unquote(image["path"])
-        if planned[path]:
-            planned[path] -= 1
-            continue
-        content_height += image.get("fitHeightPt", 180.0) + 12.0
-    usable = geo["pageHeightPt"] - 2 * geo["marginYPt"]
-    return max(1, math.ceil(content_height / usable / (2 if geo["theme"] == "academic" else 1)))
-
-
 def measure_document(path: Path) -> dict:
     """Estimate layout risks in a Markdown document before compiling."""
     report = validate_markdown(path)
@@ -277,39 +176,17 @@ def measure_document(path: Path) -> dict:
     if theme not in KNOWN_THEMES:
         theme = "minimal"
     geo = _geometry(theme)
-    tables = _measure_tables(body, base, path.parent, geo)
     code_blocks = _measure_code(body, base, geo)
     images = _measure_images(body, base, path.parent, geo)
-    rows = []
     mode = settings.get("imageLayout", "single")
+    doc = fold_image_attrs(md2typst.get_parser().parse(body))
+    plans = {}
     if images and mode in ("single", "auto", "pairs"):
-        doc = fold_image_attrs(md2typst.get_parser().parse(body))
-        _, plans = plan_document(doc, path.parent, theme, mode)
-        rows = describe(plans)
-        # Match repeated paths in document order only when every occurrence
-        # participates. A manually sized copy must never steal a planned size.
-        counts = Counter(urllib.parse.unquote(i["path"]) for i in images if not i["explicitSize"])
-        planned = {}
-        for row in rows:
-            for p in row:
-                planned.setdefault(p["path"], []).append(p)
-        for image in reversed(images):
-            if image["explicitSize"]:
-                continue
-            key = urllib.parse.unquote(image["path"])
-            if key in planned and len(planned[key]) == counts[key]:
-                p = planned[key].pop()
-                counts[key] -= 1
-                image.update(fitWidthPt=p["widthPt"], fitHeightPt=p["heightPt"])
-        if mode == "single":
-            rows = []  # Preserve ordinary paragraph spacing in the estimate.
-    if theme == "beamer":
-        # One slide per '##' heading plus the title slide.
-        pages = 1 + _count_h2(body)
-    else:
-        pages = _estimate_pages(body, tables, code_blocks, images, geo, rows)
-        if theme == "report" and choose_layout(settings) != "minimal" and settings.get("title"):
-            pages += 1 + int(settings.get("outline") is not False)
+        planned, plans = plan_document(doc, path.parent, theme, mode, settings.get("longImages", "fit"))
+        if mode != "single":
+            doc = planned
+    rows = describe(plans) if mode != "single" else []
+    pages, manual, tables = estimate_pages(doc, settings, geo, plans, images, _table_lines(body, base))
     risks = [
         {
             "code": "TABLE_TOO_WIDE",
@@ -344,6 +221,7 @@ def measure_document(path: Path) -> dict:
         "theme": theme,
         "textWidthPt": geo["textWidthPt"],
         "estimatedPages": pages,
+        "manualBreaks": manual,
         "tables": tables,
         "codeBlocks": code_blocks,
         "images": images,

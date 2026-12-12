@@ -71,6 +71,19 @@ class RenderPagesTest(unittest.TestCase):
         self.assertEqual(receipt["pages"][0]["page"], 1)
         self.assertIn("page-1.png", receipt["pages"][0]["file"])
 
+    def test_numbered_contact_sheet_for_sparse_selection(self):
+        from PIL import Image
+
+        pdf = Path(self.receipt["output"])
+        receipt = render_pages(pdf, pages=[3, 1, 3], dpi=55, contact_sheet=True)
+        sheet = receipt["contactSheet"]
+        self.assertEqual(sheet["pages"], [1, 3])
+        self.assertEqual(sheet["columns"], 2)
+        with Image.open(sheet["file"]) as image:
+            self.assertEqual(image.size, (sheet["width"], sheet["height"]))
+        self.assertTrue(all(Path(p["file"]).is_file() for p in receipt["pages"]))
+        self.assertNotIn("contactSheet", render_pages(pdf, pages=[1], dpi=55))
+
     def test_invalid_page_raises(self):
         with self.assertRaises(TypesetError) as context:
             render_pages(Path(self.receipt["output"]), pages=[99])

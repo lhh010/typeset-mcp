@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from math import ceil, sqrt
 
 import pypdfium2 as pdfium
+from PIL import Image, ImageDraw, ImageFont
 
 from .errors import TypesetError
 
@@ -12,10 +14,43 @@ MAX_PAGES = 24
 DEFAULT_DPI = 110
 
 
+def add_contact_sheet(receipt: dict) -> dict:
+    """Compose this batch only, including the original physical page numbers."""
+    entries = receipt["pages"]
+    if not entries:
+        return receipt
+    numbers = [entry["page"] for entry in entries]
+    columns = ceil(sqrt(len(entries)))
+    landscape = sum(p["width"] > p["height"] for p in entries) > len(entries) / 2
+    w, h = (330, 204) if landscape else (240, 340)
+    gutter, label = 14, 26
+    size = (columns * (w + gutter) + gutter, ceil(len(entries) / columns) * (h + label) + gutter)
+    target = Path(entries[0]["file"]).parent / ("overview-" + "-".join(map(str, numbers)) + ".png")
+    try:
+        with Image.new("RGB", size, "#e4eaf0") as sheet:
+            draw = ImageDraw.Draw(sheet)
+            font = ImageFont.load_default(size=14)
+            for index, entry in enumerate(entries):
+                x = gutter + index % columns * (w + gutter)
+                y = gutter + index // columns * (h + label)
+                with Image.open(entry["file"]) as thumb:
+                    thumb.thumbnail((w, h), Image.Resampling.LANCZOS)
+                    sheet.paste(thumb, (x + (w - thumb.width) // 2, y + (h - thumb.height) // 2))
+                draw.text((x + w // 2, y + h + 12), str(entry["page"]), anchor="mm",
+                          font=font, fill="#22364c")
+            sheet.save(target)
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise TypesetError("CONTACT_SHEET_FAILED", f"Cannot create overview: {exc}") from exc
+    receipt["contactSheet"] = dict(file=str(target), width=size[0], height=size[1],
+                                   columns=columns, pages=numbers, bytes=target.stat().st_size)
+    return receipt
+
+
 def render_pages(
     path: Path,
     pages: list[int] | None = None,
     dpi: int = DEFAULT_DPI,
+    contact_sheet: bool = False,
 ) -> dict:
     """Render selected pages of a PDF next to it as <stem>.pages/page-N.png."""
     if not path.is_file():
@@ -70,7 +105,7 @@ def render_pages(
             }
         )
     document.close()
-    return {
+    receipt = {
         "pdf": str(path),
         "totalPages": total,
         "dpi": dpi,
@@ -79,3 +114,4 @@ def render_pages(
         "omitted": len(unrendered),
         "unrenderedPages": unrendered,
     }
+    return add_contact_sheet(receipt) if contact_sheet else receipt
