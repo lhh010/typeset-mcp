@@ -162,15 +162,33 @@ two-column design. Check the venue's requirements before a submission.
 |---|---|
 | `style: editorial` | Serif body, warm accents, muted code and table backgrounds |
 | `style: mono` | Low-ink print layout, unshaded tables and outlined code. Figures retain their original colours. |
+| `imageLayout: adaptive` | Default. Size diagrams to surrounding prose and keep small groups of illustrations together. |
+| `imageLayout: single` | Keep the previous section-based scale without adaptive grouping or page-end shrinking. |
 | `imageLayout: auto` | Size standalone images from their aspect ratios. Keep large screenshots legible and pair compatible neighbours. |
 | `imageLayout: pairs` | Place two consecutive unsized images per row, with numbered alt text. |
 | `pagination: balanced` | For multipage documents, compare up to three real builds and keep the best draft pair. |
 
-The default `imageLayout: single` keeps a common scale for unsized
-standalone screenshots in each section. At equal capture zoom, text in
+On single-column pages, adaptive sizing reserves **55–65% of the body
+height** as the upper limit for ordinary diagrams. Each adjacent paragraph
+reduces that limit by five percentage points. Near the bottom of a page,
+a diagram or grid can shrink by up to 15% to stay with the text. If that
+would be insufficient, the figure moves as a unit. Explicit dimensions,
+slides, academic columns and split captures keep their own sizing rules.
+
+For a shared caption, put two to four images in consecutive paragraphs.
+Leave the earlier alt texts empty and label the last image.
+
+```markdown
+![](before.png)
+
+![Comparison of the two layouts](after.png){#fig-layouts}
+```
+
+Unsized standalone screenshots normally share a scale by section. At equal capture zoom, text in
 400 px and 600 px wide crops stays the same size. Both crops shrink
 together when needed. Galleries share that scale within each group.
 Very different resolutions, panoramas and long captures fit separately.
+
 For mixed documents, `measure_document` estimates page use in reading order.
 It accounts for page furniture, column breaks, gallery rows, split captures,
 code blocks and tables with wrapped text or embedded images. Each table

@@ -50,6 +50,75 @@ class LayoutOptionsTest(unittest.TestCase):
                 page.close()
         return boxes
 
+    def test_adaptive_grid_keeps_shared_caption_reference_and_icon_sizes(self):
+        self.images((1600, 960), (1920, 1024), (1024, 1024), (1024, 1024))
+        self.write("style: editorial\nbuildDir: draft",
+                   "Visual examples.\n\n![](0.png)\n\n![](1.png)\n\n![](2.png)\n\n"
+                   "![Art examples](3.png){#fig-examples}\n\nSee {{@fig-examples}}.")
+        plan = measure_document(self.md)
+        self.assertEqual([len(row) for row in plan["imageRows"]], [2, 2])
+        result = typeset_markdown(self.md)
+        self.assertEqual(result["pages"], 1)
+        self.assertEqual(plan["estimatedPages"], 1)
+        boxes = self.bounds(result)
+        self.assertEqual(len(boxes), 4)
+        self.assertAlmostEqual(boxes[2][3], boxes[3][3], delta=.01)
+        self.assertAlmostEqual(boxes[2][2], boxes[3][2], delta=.01)
+        self.assertLess(boxes[2][3], 230)
+        self.assertGreater(boxes[0][2], boxes[2][2] + boxes[2][4])
+        for box, info in zip(boxes, plan["images"]):
+            self.assertAlmostEqual(box[3], info["fitWidthPt"], delta=.02)
+        text = " ".join(PdfReader(result["output"]).pages[0].extract_text().split())
+        self.assertEqual(text.count("Art examples"), 1)
+        self.assertEqual(text.count("Figure 1"), 2)
+
+    def test_adaptive_uses_adjacent_prose_and_honours_manual_dimensions(self):
+        self.images((420, 928))
+        pic = "![Structure](0.png)"
+        for trailer in ("", "{#fig-data}"):
+            with self.subTest(trailer=trailer):
+                self.write("imageLayout: adaptive", f"Before.\n\n{pic}{trailer}\n\nAfter.")
+                info = measure_document(self.md)["images"][0]
+                box, = self.bounds(typeset_markdown(self.md))
+                self.assertAlmostEqual(box[4], 700 * .55, delta=1)
+                self.assertAlmostEqual(box[3] / box[4], 420 / 928, places=4)
+                self.assertAlmostEqual(box[4], info["fitHeightPt"], delta=.02)
+                self.assertAlmostEqual(box[1] + box[3] / 2, 595.28 / 2, delta=.1)
+        self.write("", pic + "{height=515pt}{#fig-data}")
+        self.assertAlmostEqual(self.bounds(typeset_markdown(self.md))[0][4], 515, delta=.1)
+        self.write("imageLayout: single", pic)
+        self.assertGreater(self.bounds(typeset_markdown(self.md))[0][4], 650)
+
+    def test_page_end_fit_has_a_readability_floor(self):
+        self.images((420, 928))
+        for height in (216, 340):
+            self.write("", "# Sample\n\n![Manual](0.png){height=" + str(height) +
+                       "pt}\n\n![Details](0.png){#fig-b}")
+            planned = measure_document(self.md)["images"][1]["fitHeightPt"]
+            first, last = self.bounds(typeset_markdown(self.md))
+            self.assertAlmostEqual(first[4], height, delta=.1)
+            if height == 216:
+                self.assertEqual(last[0], 1)
+                self.assertGreaterEqual(last[4], planned * .85)
+                self.assertLess(last[4], planned - 1)
+            else:
+                self.assertEqual(last[0], 2)
+                self.assertAlmostEqual(last[4], planned, delta=.02)
+
+    def test_adaptive_respects_independent_labels_and_page_breaks(self):
+        self.images((640, 640))
+        self.write("", "![First](0.png){#fig-a}\n\n![Second](0.png){#fig-b}\n\n"
+                   "::: pagebreak\n\n![](0.png)\n\n::: pagebreak\n\n![](0.png)")
+        plan = measure_document(self.md)
+        self.assertTrue(all(len(row) == 1 for row in plan["imageRows"]))
+        result = typeset_markdown(self.md)
+        boxes = self.bounds(result)
+        self.assertEqual(len(boxes), 4)
+        self.assertLess(boxes[2][0], boxes[3][0])
+        text = " ".join(" ".join(p.extract_text() for p in PdfReader(result["output"]).pages).split())
+        self.assertIn("Figure 1: First", text)
+        self.assertIn("Figure 2: Second", text)
+
     def test_portraits_share_height_and_preserve_aspect(self):
         self.write("imageLayout: auto\nstyle: modern", self.images((400, 900), (500, 900)))
         rows = measure_document(self.md)["imageRows"]

@@ -21,7 +21,7 @@ from md2typst.image_attrs import fold_image_attrs
 
 from .errors import TypesetError
 from .imageinfo import probe_image
-from .gallery import describe, plan_document
+from .gallery import DEFAULT_LAYOUT, describe, plan_document
 from .pageestimate import estimate_pages
 from .layout import (
     BEAMER_BODY_SIZE_PT,
@@ -178,14 +178,15 @@ def measure_document(path: Path) -> dict:
     geo = _geometry(theme)
     code_blocks = _measure_code(body, base, geo)
     images = _measure_images(body, base, path.parent, geo)
-    mode = settings.get("imageLayout", "single")
+    mode = settings.get("imageLayout", DEFAULT_LAYOUT)
     doc = fold_image_attrs(md2typst.get_parser().parse(body))
     plans = {}
-    if images and mode in ("single", "auto", "pairs"):
+    if images and mode in ("adaptive", "single", "auto", "pairs"):
         planned, plans = plan_document(doc, path.parent, theme, mode, settings.get("longImages", "fit"))
-        if mode != "single":
+        if mode in ("auto", "pairs") or (mode == "adaptive" and theme not in ("beamer", "academic")):
             doc = planned
-    rows = describe(plans) if mode != "single" else []
+    rows = describe({key: group for key, group in plans.items()
+                     if mode in ("auto", "pairs") or group[0][0].panel is not None})
     pages, manual, tables = estimate_pages(doc, settings, geo, plans, images, _table_lines(body, base))
     risks = [
         {

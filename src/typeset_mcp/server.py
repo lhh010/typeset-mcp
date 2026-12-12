@@ -92,8 +92,10 @@ def validate_document(path: str) -> dict:
 def typeset_document(path: str) -> dict:
     """Convert a Markdown document to PDF via the Typst engine.
 
-    Use theme: academic for papers, imageLayout: auto for image groups,
-    and pagination: balanced to compare spacing on multipage documents.
+    Default imageLayout: adaptive fits diagrams to surrounding prose and
+    groups adjacent illustrations with a shared caption. Use single to
+    opt out, auto or pairs for individual gallery captions. Use theme:
+    academic for papers and pagination: balanced to compare layouts.
     Reports default to cover A (formal). B accepts a technical coverImage,
     C uses a dark background. Unsized screenshots share a scale by section.
     Use longImages: split to paginate scrolling captures or put ::: pagebreak
@@ -119,7 +121,8 @@ def measure_document(path: str) -> dict:
     compiled page count for strict limits. Run this read-only tool when
     planning a long or dense document; risks name TABLE_TOO_WIDE,
     CODE_LINE_TOO_LONG, and IMAGE_TOO_WIDE with line numbers. imageRows
-    gives planned point sizes for auto and pairs layouts. See images[].parts
+    gives planned point sizes. Adaptive panels may shrink at the page
+    boundary down to images[].pageFitMinScale of those sizes. See images[].parts
     for split captures and manualBreaks for explicit page breaks.
     """
     return _measure_document(resolve(path))

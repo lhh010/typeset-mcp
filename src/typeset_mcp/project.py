@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from .engine import compile_layout
+from .gallery import DEFAULT_LAYOUT
 from .errors import TypesetError
 from .imageresize import batch_optimize
 from .layout import design
@@ -82,7 +83,7 @@ def typeset_project(manifest_path: Path):
         body, _fm = _strip_chapter(text)
         # full conversion pipeline (same as markdown_to_typst)
         typst_body = convert_markdown_body(body, modern=modern, lang=lang, base_dir=base_dir,
-                                           theme=theme, image_layout=config.get("imageLayout", "single"),
+                                           theme=theme, image_layout=config.get("imageLayout", DEFAULT_LAYOUT),
                                            long_images=config.get("longImages", "fit"))
         typst_body = _decode_image_paths(typst_body, base_dir)
         typst_body = _fix_big_delimiters(typst_body)

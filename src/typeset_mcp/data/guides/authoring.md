@@ -32,7 +32,20 @@ expected type in the message.
 
 ## Image size and pagination
 
-With `imageLayout: single` (default), unsized standalone raster images in
+The default `imageLayout: adaptive` limits ordinary diagrams on single-column
+pages to 55–65% of the page body, depending on neighbouring text. A figure
+can shrink a further 15% near a page boundary. In `measure_document`, use
+`pageFitMinScale` as the lower bound relative to the planned dimensions.
+
+To present a set of two to four related images under one caption, leave
+the first alt texts empty, then put the common caption and label on the
+last one, e.g. `![Model outputs](last.png){#fig-results}`. Keep them in
+consecutive paragraphs. Large sets of two to four anonymous images can
+also form a grid. Use a separate label per image for independent figures.
+Keep explicit dimensions for exceptions. Slides and academic columns
+retain their specialised layouts.
+
+With `imageLayout: single` (the previous default), unsized standalone raster images in
 one heading section share the same points per pixel. Prose and captions
 can separate the screenshots. A new heading resets the scale. At 96 dpi,
 400 × 200 px and 600 × 250 px print at 300 × 150 pt and 450 × 187.5 pt
@@ -53,8 +66,8 @@ two, they fit separately. Images up to 64 × 64 px keep their natural size.
 Inspect `measure_document.images` for `fitWidthPt`, `fitHeightPt` and
 `pointsPerPixel`. An `IMAGE_DETAIL_RISK` suggests checking legibility
 or splitting a long screenshot at a meaningful boundary. Explicit
-dimensions, inline images, table cells and labelled figures stay outside
-automatic groups. Keep captions short on slides. Preview tall images and
+dimensions, images mixed with text and table cells stay outside automatic
+groups. Keep captions short on slides. Preview tall images and
 text-heavy screenshots at the delivery size.
 
 ```markdown

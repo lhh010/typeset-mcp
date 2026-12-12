@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 import urllib.parse
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -10,10 +11,13 @@ from pathlib import Path
 from md2typst.ast import Emphasis, HardBreak, Heading, Image, Paragraph, SoftBreak, Text
 
 from .imageinfo import probe_image
-from .layout import TEXT_WIDTH_PT, image_area
+from .figures import KEY
+from .layout import PAGE_HEIGHT_PT, TEXT_WIDTH_PT, image_area
 from .longimages import StripPlan, materialize, plan_strips
 
 GAP = 12
+DEFAULT_LAYOUT = "adaptive"
+MIN_FIT = .85
 
 
 @dataclass(frozen=True)
@@ -23,6 +27,8 @@ class Picture:
     height: float
     caption: Paragraph | None = None
     strips: StripPlan | None = None
+    # None for ordinary screenshots, "" for an unlabelled panel.
+    panel: str | None = None
 
     @property
     def aspect(self):
@@ -84,15 +90,16 @@ def _icon(p):
     return max(p.width, p.height) <= 48
 
 
-def _fit_rows(rows, width, height):
+def _fit_rows(rows, width, height, *, extreme_height=None):
     """Share a scale without letting a panorama or 8K outlier shrink a section."""
     scales = []
     for row in rows:
         room = width - GAP * (len(row) - 1)
         room -= sum(p.width for p in row if _icon(p))
         scalable = [p for p in row if not _icon(p)]
+        limit = extreme_height if extreme_height and any(_extreme(p) for p in row) else height
         scales.append(min(1, room / sum(p.width for p in scalable),
-                          height / max(p.height for p in scalable)) if scalable else 1)
+                          limit / max(p.height for p in scalable)) if scalable else 1)
     # Start with the tightest constraint. No ordinary row gives up more than
     # half of its independently fitted size just to match another screenshot.
     shared = 0
@@ -106,19 +113,122 @@ def _fit_rows(rows, width, height):
              for p in row] for row, scale in zip(rows, scales)]
 
 
-def _single_sections(doc, base, width, height, slide, split_area):
+def _height_budget(nodes, start, end, height):
+    """Reserve 5% more space per adjoining paragraph, up to 10%."""
+    neighbours = nodes[max(0, start - 1):start] + nodes[end:end + 1]
+    def has_prose(n):
+        if not isinstance(n, Paragraph):
+            return False
+        return any(not isinstance(c, (Image, SoftBreak, HardBreak)) and
+                   not (isinstance(c, Text) and c.content.strip().startswith((":::", "{#")))
+                   for c in n.children)
+
+    prose = sum(map(has_prose, neighbours))
+    return height * (.65 - .05 * prose)
+
+
+def panel_height(rows):
+    return sum(max(p.height for p in row) for row in rows) + GAP * (len(rows) - 1)
+
+
+def _panel_rows(pictures, width, budget, label):
+    """Fit a compact grid without reducing large diagrams to tiny thumbnails."""
+    rows = list(_rows(pictures, width, budget, "pairs"))
+    fitted = _fit_rows(rows, width, (budget - GAP * (len(rows) - 1)) / len(rows))
+    if len(pictures) > 1 and any(
+        p.width < min(120, original.width)
+        for line, originals in zip(fitted, rows) for p, original in zip(line, originals)
+    ):
+        return None
+    fitted[0][0] = replace(fitted[0][0], panel=label)
+    return fitted
+
+
+def _adaptive_panels(doc, base, width, height, split_area):
+    """Recognise a shared label only at the end of anonymous illustrations."""
+    nodes = doc.children
+    children, plans, pending = [], {}, []
+
+    def flush(end, label=""):
+        if not pending:
+            return
+        pictures = [p for _, group in pending for p in group]
+        budget = _height_budget(nodes, end - len(pending), end, height)
+        rows = None
+        stacked = sum(min(p.height, width / p.aspect) for p in pictures)
+        if len(pictures) <= 4 and (label or stacked > budget):
+            rows = _panel_rows(pictures, width, budget, label)
+        if not rows and label and len(pending) > 1:
+            # A long run or a failed legibility check must not exempt its
+            # final labelled figure from the single-figure height bound.
+            last = pending.pop()
+            flush(end - 1)
+            pending.append(last)
+            flush(end, label)
+            return
+        if rows:
+            block = Paragraph(children=tuple(p.node for p in pictures))
+            children.append(block)
+            plans[id(block)] = rows
+        else:
+            children.extend(n for n, _ in pending)
+        pending.clear()
+
+    columns = False
+    for i, node in enumerate(nodes):
+        parts = node.children if isinstance(node, Paragraph) else ()
+        if parts and isinstance(parts[0], Text):
+            marker = parts[0].content.strip()
+            if marker.startswith("::: columns"):
+                columns = True
+            elif marker == ":::":
+                columns = False
+        label = None
+        if parts and isinstance(parts[-1], Text):
+            label = re.fullmatch(r"\s*\{#(" + KEY + r")\}\s*", parts[-1].content)
+        imgs = [c for c in parts if isinstance(c, Image)]
+        group = []
+        if imgs and not columns:
+            content = replace(node, children=parts[:-1]) if label else node
+            group = _pictures(content, base, raster_only=True)
+        separate = any(c.alt for c in (imgs[:-1] if label else imgs))
+        if (not group or any(_extreme(p) or _icon(p) for p in group)
+                or (split_area and not label and any(p.aspect <= .5 for p in group))):
+            flush(i)
+            children.append(node)
+        elif separate:
+            # Descriptive alt text often belongs to a sequence of terminal
+            # crops. Never reinterpret it as a common figure caption.
+            flush(i)
+            if len(group) == 1 and min(group[0].height, width / group[0].aspect) > height * .55:
+                pending.append((node, group))
+                flush(i + 1)
+            else:
+                children.append(node)
+        else:
+            pending.append((node, group))
+            if label:
+                flush(i + 1, label[1])
+    flush(len(nodes))
+    return replace(doc, children=tuple(children)), plans
+
+
+def _single_sections(doc, base, width, height, slide, split_area, adaptive=False):
     """Scale standalone raster images in place. Captions and prose stay put."""
     plans = {}
+    if adaptive:
+        doc, plans = _adaptive_panels(doc, base, width, height, split_area)
     sizes = {}
     section = []
 
     def flush():
         if section:
             # Reserve room for slide headings and gaps between stacked images.
-            budget = height * .96
+            budget = height * (.65 if adaptive else .96)
             if slide and len(section) > 1:
                 budget = (height - 18) / 2
-            fitted = _fit_rows([[p] for p in section], width, budget)
+            fitted = _fit_rows([[p] for p in section], width, budget,
+                               extreme_height=height * .96 if adaptive else None)
             plans[id(section[0].node)] = fitted
             for original, (p,) in zip(section, fitted):
                 # Leave unconstrained images and full-width fits to the normal
@@ -129,7 +239,7 @@ def _single_sections(doc, base, width, height, slide, split_area):
 
     in_columns = False
     for node in doc.children:
-        if isinstance(node, Heading):
+        if isinstance(node, Heading) or id(node) in plans:
             flush()
         elif isinstance(node, Paragraph):
             first = node.children[0] if node.children else None
@@ -157,8 +267,9 @@ def plan_document(doc, base: Path, theme: str, mode: str, long_images="fit"):
     """Merge only adjacent top-level image paragraphs. Return the AST and row plans."""
     width, height = image_area(theme)
     split_area = (width, height) if long_images == "split" and theme != "beamer" else None
-    if mode == "single":
-        return _single_sections(doc, base, width, height, theme == "beamer", split_area)
+    if mode in ("single", "adaptive"):
+        return _single_sections(doc, base, width, height, theme == "beamer", split_area,
+                                mode == "adaptive" and theme not in ("beamer", "academic"))
     children = []
     plans = {}
     pending = []
@@ -234,6 +345,31 @@ def describe(plans):
     ]
 
 
+def _render_panel(rows, grids, generator, theme):
+    """Keep the grid and its single caption together, even at a page boundary."""
+    label = rows[0][0].panel
+    caption = generator.visit_Text(Text(content=rows[-1][-1].node.alt)) if label else ""
+    stack = f"#stack(dir: ttb, spacing: {GAP}pt, " + ", ".join(
+        f"[#align(center)[{grid}]]" for grid in grids) + ")"
+    content = f"#scale(x: ratio, y: ratio, reflow: true)[{stack}]"
+    if label:
+        noun = "图" if generator.lang == "zh" else "Figure"
+        cap = f", caption: [{caption}]" if caption else ""
+        block = f"#figure([{content}], kind: image, supplement: [{noun}]{cap}) <{label}>"
+    else:
+        block = f"#align(center)[#block(breakable: false)[{content}]]"
+    # Pin here() to a zero-height block. Otherwise it follows a figure that
+    # just moved to the next page and incorrectly sees a whole page of space.
+    margin = (PAGE_HEIGHT_PT - image_area(theme)[1]) / 2
+    reserve = 36 if caption else 16
+    return (f"#context {{\n"
+            f"  let fit = if page.height == auto {{ 1 }} else {{\n"
+            f"    (page.height - here().position().y - {margin + reserve:.2f}pt) / {panel_height(rows):.3f}pt\n"
+            f"  }}\n"
+            f"  let ratio = if {MIN_FIT} <= fit and fit < 1 {{ fit * 100% }} else {{ 100% }}\n"
+            f"  [#block(height: 0pt, below: 0pt)[]{block}]\n}}")
+
+
 def render_gallery(rows, generator, theme):
     first = rows[0][0]
     if first.strips:
@@ -252,7 +388,8 @@ def render_gallery(rows, generator, theme):
         return (f'#place(top + center, scope: "parent", float: true, clearance: 12pt)['
                 f'#block(width: {first.width:.2f}pt)[{image}\n\n'
                 f'#set align(left)\n#text(size: 8.5pt)[{caption}]]]')
-    grouped = sum(map(len, rows)) > 1
+    panel = first.panel is not None
+    grouped = not panel and sum(map(len, rows)) > 1
     size = 12 if theme == "beamer" else (8 if theme == "academic" else 9)
     blocks = []
     index = 0
@@ -270,5 +407,7 @@ def render_gallery(rows, generator, theme):
             cells.append(f"[{image}]")
         grid = (f"#grid(columns: ({', '.join(tracks)},), column-gutter: {GAP}pt, "
                 f"align: center, {', '.join(cells)})")
-        blocks.append("#block(breakable: false, width: 100%)[#align(center)[" + grid + "]]")
+        blocks.append(grid if panel else "#block(breakable: false, width: 100%)[#align(center)[" + grid + "]]")
+    if panel:
+        return _render_panel(rows, blocks, generator, theme)
     return "\n\n".join(blocks)

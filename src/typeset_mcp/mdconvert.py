@@ -37,7 +37,7 @@ from .tablewidth import TABLE_BREAK_RULE, constrain_wide_tables
 from .errors import TypesetError
 from .xref import convert_references
 from .imageinfo import probe_image
-from .gallery import plan_document, render_gallery
+from .gallery import DEFAULT_LAYOUT, plan_document, render_gallery
 from .layout import KNOWN_THEMES, PAPER_GUTTER_PT, STYLES, design, image_area
 
 IMAGE_CALL_RE = re.compile(r'#image\(\s*"([^"\n]+)"\s*(?:,\s*((?:[^(\)"\n]|"(?:\\.|[^"\\])*")*))?\)')
@@ -198,15 +198,17 @@ def page_breaks(document):
 
 
 def convert_markdown_body(markdown: str, *, modern: bool = False, lang: str = "zh",
-                          base_dir=None, theme="minimal", image_layout="single", long_images="fit") -> str:
+                          base_dir=None, theme="minimal", image_layout=DEFAULT_LAYOUT, long_images="fit") -> str:
     document = fold_image_attrs(md2typst.get_parser().parse(markdown))
     generator = _ModernGenerator(lang) if modern else _DocumentGenerator()
     if base_dir is not None and "![" in markdown:
         generator.theme = theme
+        generator.lang = lang
         generator.base_dir = Path(base_dir)
         document, plans = plan_document(document, generator.base_dir, theme, image_layout, long_images)
         generator.galleries = {key: rows for key, rows in plans.items()
-                               if image_layout in ("auto", "pairs") or rows[0][0].strips}
+                               if image_layout in ("auto", "pairs") or rows[0][0].strips
+                               or rows[0][0].panel is not None}
     generator.breaks = page_breaks(document)
     return generator.generate(document)
 
@@ -893,7 +895,7 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
         enhanced = style != "classic" or theme == "academic"
         body = convert_markdown_body(
             markdown, modern=enhanced, lang=lang, base_dir=base_dir,
-            theme=theme, image_layout=settings.get("imageLayout", "single"),
+            theme=theme, image_layout=settings.get("imageLayout", DEFAULT_LAYOUT),
             long_images=settings.get("longImages", "fit"),
         )
     except TypesetError:

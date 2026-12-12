@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from md2typst import ast
 
 from .covers import choose_layout
+from .gallery import DEFAULT_LAYOUT, MIN_FIT, panel_height
 from .layout import TEXT_WIDTH_PT, image_area
 from .mdconvert import page_breaks
 
@@ -200,7 +201,7 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
         queue = by_path[urllib.parse.unquote(img.url)]
         if queue:
             records[id(img)] = queue.popleft()
-    single = settings.get("imageLayout", "single") == "single"
+    single = settings.get("imageLayout", DEFAULT_LAYOUT) in ("single", "adaptive")
     pictures = {id(p.node): p for group in plans.values() for row in group for p in row}
     for key, p in pictures.items():
         record = records.get(key, {})
@@ -274,6 +275,19 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
             continue
         pending = False
         group = plans.get(id(node))
+        if group and group[0][0].panel is not None:
+            for row in group:
+                for pic in row:
+                    if id(pic.node) in records:
+                        records[id(pic.node)]["pageFitMinScale"] = MIN_FIT
+            caption = group[-1][-1].node.alt if group[0][0].panel else ""
+            label = _lines(caption, room, 9) * 12 + 6 if caption else 0
+            h = panel_height(group)
+            remaining = height - flow.used - (36 if caption else 16)
+            if MIN_FIT * h <= remaining < h:
+                h = remaining
+            flow.put(h + label, gap=gap)
+            continue
         if group:
             captions = sum(map(len, group)) > 1
             for row in group:
