@@ -19,3 +19,28 @@ BEAMER_CODE_SIZE_PT = 13.0
 LATIN_EM = 0.55  # rough advance of an average latin glyph
 CJK_EM = 1.0
 LINE_HEIGHT_EM = 1.8  # body line box: 0.8em leading plus paragraph spacing
+
+KNOWN_THEMES = ("minimal", "report", "beamer", "homework", "academic")
+STYLES = ("classic", "modern", "editorial", "mono")
+PAPER_GUTTER_PT = 16
+PAPER_COLUMN_PT = (TEXT_WIDTH_PT - PAPER_GUTTER_PT) / 2
+
+
+def image_area(theme: str) -> tuple[float, float]:
+    if theme == "beamer":
+        return BEAMER_TEXT_WIDTH_PT, (BEAMER_PAGE_HEIGHT_PT - 2 * BEAMER_MARGIN_Y_PT) * 0.82
+    if theme == "homework":
+        return PAGE_WIDTH_PT - 4 * 72 / 2.54, PAGE_HEIGHT_PT - 4 * 72 / 2.54
+    width = PAPER_COLUMN_PT if theme == "academic" else TEXT_WIDTH_PT
+    return width, PAGE_HEIGHT_PT - 2 * MARGIN_Y_PT
+
+
+def design(settings: dict) -> tuple[str, str, str]:
+    """Shared style defaults for both document and chapter builds."""
+    style = settings.get("style", "classic")
+    if style not in STYLES:
+        style = "classic"
+    paper = settings.get("theme") == "academic"
+    family = settings.get("fontFamily", "serif" if paper or style == "editorial" else "sans")
+    accent = settings.get("accent", "orange" if style == "editorial" else "blue")
+    return style, family if family in ("serif", "sans") else "sans", "dark" if style == "mono" else accent

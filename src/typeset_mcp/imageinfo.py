@@ -35,10 +35,15 @@ def probe_image(path: Path) -> dict:
     if fmt not in SUPPORTED_FORMATS:
         return {"format": fmt or "?", "width": None, "height": None}
     try:
-        data = path.read_bytes()
+        # Raster screenshots are probed during validation, planning and
+        # rendering. Avoid reading an entire multi-megabyte PNG each time.
+        with path.open("rb") as source:
+            data = source.read(32)
+            fmt = _sniff_format(data, fmt)
+            if fmt in ("jpeg", "jpg", "svg"):
+                data += source.read()
     except OSError:
         return {"format": fmt, "width": None, "height": None}
-    fmt = _sniff_format(data, fmt)
     width = height = None
     if fmt == "png" and data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
         width, height = struct.unpack(">II", data[16:24])

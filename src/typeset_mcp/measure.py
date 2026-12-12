@@ -13,10 +13,18 @@ portrait with a content-height page model.
 from __future__ import annotations
 
 import math
+import re
+import urllib.parse
+from collections import Counter
 from pathlib import Path
 
+import md2typst
+from md2typst.image_attrs import fold_image_attrs
+
 from .errors import TypesetError
+from .covers import choose_layout
 from .imageinfo import probe_image
+from .gallery import describe, plan_document
 from .layout import (
     BEAMER_BODY_SIZE_PT,
     BEAMER_CODE_SIZE_PT,
@@ -30,7 +38,7 @@ from .layout import (
     LINE_HEIGHT_EM,
     MARGIN_Y_PT,
     PAGE_HEIGHT_PT,
-    TEXT_WIDTH_PT,
+    image_area,
 )
 from .mdlint import (
     FENCE_RE,
@@ -55,9 +63,9 @@ def _geometry(theme: str) -> dict:
         }
     return {
         "theme": theme,
-        "textWidthPt": TEXT_WIDTH_PT,
-        "bodySizePt": BODY_SIZE_PT,
-        "codeSizePt": CODE_SIZE_PT,
+        "textWidthPt": image_area(theme)[0],
+        "bodySizePt": 10 if theme == "academic" else BODY_SIZE_PT,
+        "codeSizePt": 8 if theme == "academic" else CODE_SIZE_PT,
         "pageHeightPt": PAGE_HEIGHT_PT,
         "marginYPt": MARGIN_Y_PT,
     }
@@ -167,16 +175,23 @@ def _measure_images(body: str, base: int, doc_dir: Path, geo: dict) -> list[dict
                 "line": base + index,
                 "path": target,
                 "widthPx": None,
+                "heightPx": None,
                 "widthPt": None,
                 "fits": None,
+                "explicitSize": bool(re.match(r"\s*\{[^}]*\b(?:width|height)\s*=", line[image_match.end():])),
             }
-            candidate = doc_dir / target
+            candidate = doc_dir / urllib.parse.unquote(target)
             if candidate.is_file():
                 info = probe_image(candidate)
                 entry["widthPx"] = info["width"]
-                if info["width"]:
+                entry["heightPx"] = info["height"]
+                if info["width"] and info["height"]:
                     entry["widthPt"] = round(info["width"] * 72.0 / 96.0, 1)
                     entry["fits"] = entry["widthPt"] <= text_width
+                    width, height = image_area(geo["theme"])
+                    ratio = min(0.75, width / info["width"], height / info["height"])
+                    entry["fitWidthPt"] = round(info["width"] * ratio, 2)
+                    entry["fitHeightPt"] = round(info["height"] * ratio, 2)
             images.append(entry)
     return images
 
@@ -199,7 +214,8 @@ def _count_h2(body: str) -> int:
 
 
 def _estimate_pages(
-    body: str, tables: list[dict], code: list[dict], images: list[dict], geo: dict
+    body: str, tables: list[dict], code: list[dict], images: list[dict], geo: dict,
+    rows: list[list[dict]],
 ) -> int:
     fence = ""
     content_height = 0.0
@@ -214,7 +230,7 @@ def _estimate_pages(
         if FENCE_RE.match(line):
             fence = FENCE_RE.match(line).group(1)[:3]
             continue
-        stripped = line.strip()
+        stripped = IMAGE_RE.sub("", line).strip()
         if not stripped:
             continue
         if stripped.startswith("|"):
@@ -224,19 +240,25 @@ def _estimate_pages(
             continue
         est = _text_width_pt(stripped, body_size)
         lines_needed = max(1, math.ceil(est / text_width))
-        content_height += lines_needed * body_size * LINE_HEIGHT_EM
+        line_height = 1.25 if geo["theme"] == "academic" else LINE_HEIGHT_EM
+        content_height += lines_needed * body_size * line_height
     for block in code:
         content_height += block["lines"] * code_size * 1.6 + 16.0
     for _table in tables:
         content_height += 26.0  # one representative row; content already counted
+    planned = Counter()
+    for row in rows:
+        planned.update(p["path"] for p in row)
+        span = 2 if row[0]["spansColumns"] else 1
+        content_height += (max(p["heightPt"] for p in row) + 18) * span
     for image in images:
-        if image["widthPt"]:
-            scale = min(1.0, text_width / image["widthPt"])
-            content_height += 180.0 * scale + 12.0
-        else:
-            content_height += 180.0
+        path = urllib.parse.unquote(image["path"])
+        if planned[path]:
+            planned[path] -= 1
+            continue
+        content_height += image.get("fitHeightPt", 180.0) + 12.0
     usable = geo["pageHeightPt"] - 2 * geo["marginYPt"]
-    return max(1, math.ceil(content_height / usable))
+    return max(1, math.ceil(content_height / usable / (2 if geo["theme"] == "academic" else 1)))
 
 
 def measure_document(path: Path) -> dict:
@@ -258,11 +280,36 @@ def measure_document(path: Path) -> dict:
     tables = _measure_tables(body, base, path.parent, geo)
     code_blocks = _measure_code(body, base, geo)
     images = _measure_images(body, base, path.parent, geo)
+    rows = []
+    mode = settings.get("imageLayout", "single")
+    if images and mode in ("single", "auto", "pairs"):
+        doc = fold_image_attrs(md2typst.get_parser().parse(body))
+        _, plans = plan_document(doc, path.parent, theme, mode)
+        rows = describe(plans)
+        # Match repeated paths in document order only when every occurrence
+        # participates. A manually sized copy must never steal a planned size.
+        counts = Counter(urllib.parse.unquote(i["path"]) for i in images if not i["explicitSize"])
+        planned = {}
+        for row in rows:
+            for p in row:
+                planned.setdefault(p["path"], []).append(p)
+        for image in reversed(images):
+            if image["explicitSize"]:
+                continue
+            key = urllib.parse.unquote(image["path"])
+            if key in planned and len(planned[key]) == counts[key]:
+                p = planned[key].pop()
+                counts[key] -= 1
+                image.update(fitWidthPt=p["widthPt"], fitHeightPt=p["heightPt"])
+        if mode == "single":
+            rows = []  # Preserve ordinary paragraph spacing in the estimate.
     if theme == "beamer":
         # One slide per '##' heading plus the title slide.
         pages = 1 + _count_h2(body)
     else:
-        pages = _estimate_pages(body, tables, code_blocks, images, geo)
+        pages = _estimate_pages(body, tables, code_blocks, images, geo, rows)
+        if theme == "report" and choose_layout(settings) != "minimal" and settings.get("title"):
+            pages += 1 + int(settings.get("outline") is not False)
     risks = [
         {
             "code": "TABLE_TOO_WIDE",
@@ -283,6 +330,14 @@ def measure_document(path: Path) -> dict:
         for image in images
         if image["fits"] is False
     ]
+    for image in images:
+        if not image.get("widthPx") or not image.get("heightPx") or image["explicitSize"]:
+            continue
+        ratio = image["fitWidthPt"] / image["widthPx"]
+        image["pointsPerPixel"] = round(ratio, 5)
+        if ratio < .25 or (min(image["fitWidthPt"], image["fitHeightPt"]) < 72 and ratio < .5):
+            risks.append({"code": "IMAGE_DETAIL_RISK", "line": image["line"], "path": image["path"],
+                          "hint": "Check text at print size. Consider splitting a long screenshot or adding a detail view."})
     return {
         "document": str(path),
         "validationOk": report["ok"],
@@ -292,5 +347,6 @@ def measure_document(path: Path) -> dict:
         "tables": tables,
         "codeBlocks": code_blocks,
         "images": images,
+        "imageRows": rows,
         "risks": risks,
     }

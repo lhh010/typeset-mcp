@@ -5,9 +5,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .engine import compile_pdf
+from .engine import compile_layout
 from .errors import TypesetError
 from .imageresize import batch_optimize
+from .layout import design
 from .mdconvert import (
     build_preamble,
     convert_markdown_body,
@@ -61,8 +62,8 @@ def typeset_project(manifest_path: Path):
     base_dir = manifest_path.parent
     theme = config.get("theme") or config.get("projectTheme") or "report"
     lang = config.get("lang", "zh")
-    accent = config.get("accent", "blue")
-    modern = config.get("style") == "modern"
+    style, family, accent = design({**config, "theme": theme})
+    modern = style != "classic" or theme == "academic"
     numbering = config.get("numbering", True)
     heading_numbering = config.get("headingNumbering", True)
     footer = config.get("footer", "")
@@ -80,7 +81,8 @@ def typeset_project(manifest_path: Path):
         text = chapter_path.read_text(encoding="utf-8")
         body, _fm = _strip_chapter(text)
         # full conversion pipeline (same as markdown_to_typst)
-        typst_body = convert_markdown_body(body, modern=modern, lang=lang)
+        typst_body = convert_markdown_body(body, modern=modern, lang=lang, base_dir=base_dir,
+                                           theme=theme, image_layout=config.get("imageLayout", "single"))
         typst_body = _decode_image_paths(typst_body, base_dir)
         typst_body = _fix_big_delimiters(typst_body)
         typst_body = _escape_tildes(typst_body)
@@ -96,15 +98,17 @@ def typeset_project(manifest_path: Path):
         parts.append(typst_body.strip())
         chapter_info.append({"file": chapter_file, "chars": len(body)})
 
-    combined = "\n\n#pagebreak()\n\n".join(parts)
+    combined = ("\n\n" if theme == "academic" else "\n\n#pagebreak()\n\n").join(parts)
     optimize_manifest = batch_optimize(base_dir, theme)
 
     preamble = build_preamble(
         lang, numbering, theme, heading_numbering, accent, footer,
         title=str(title) if modern else "", author=str(author),
-        font_family=config.get("fontFamily", "sans"), style="modern" if modern else "classic",
+        font_family=family, style=style,
     )
     # inject stylesheet from manifest (same as document flow)
+    if config.get("pagination") == "balanced" and theme != "beamer":
+        preamble += "// typeset-mcp pagination slot\n"
     stylesheet_settings = {"stylesheet": config.get("stylesheet")} if config.get("stylesheet") else {}
     preamble += _inline_stylesheets(stylesheet_settings, base_dir)
     doc_parts = []
@@ -115,9 +119,9 @@ def typeset_project(manifest_path: Path):
     doc_block = ("#set document(" + ", ".join(doc_parts) + ")\n") if doc_parts else ""
 
     cover = ""
-    if modern:
+    if modern or theme == "report":
         cover = front_pages(config, theme, title)
-    elif theme in ("report", "beamer") and title:
+    elif theme == "beamer" and title:
         cover_lines = ["#align(center + horizon)["]
         cover_lines.append("  #text(size: 26pt, weight: 700)[" + _escape(str(title)) + "]")
         if subtitle:
@@ -128,9 +132,6 @@ def typeset_project(manifest_path: Path):
             cover_lines.append("  #v(1.6em)")
             cover_lines.append("  #text(size: 12pt, fill: luma(100))[" + meta + "]")
         cover_lines += ["]", "#pagebreak()"]
-        if theme == "report" and config.get("outline", True):
-            outline_title = "\u76ee\u5f55" if lang == "zh" else "Contents"
-            cover_lines += ["#outline(title: [" + outline_title + "], depth: 2)", "#pagebreak()"]
         cover = "\n".join(cover_lines)
 
     combined = _decode_image_paths(combined, base_dir)
@@ -141,8 +142,7 @@ def typeset_project(manifest_path: Path):
 
     typ_path = manifest_path.with_name(manifest_path.stem + ".project.typ")
     pdf_path = manifest_path.with_name(manifest_path.stem + ".project.pdf")
-    typ_path.write_text(source, encoding="utf-8")
-    receipt = compile_pdf(typ_path, pdf_path, root=base_dir)
+    receipt = compile_layout(source, typ_path, pdf_path, base_dir, {**config, "theme": theme})
 
     from pypdf import PdfReader
     pages = len(PdfReader(str(pdf_path)).pages)

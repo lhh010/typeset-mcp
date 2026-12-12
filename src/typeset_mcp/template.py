@@ -7,6 +7,29 @@ from pathlib import Path
 from .errors import TypesetError
 
 TEMPLATES = {
+    "academic": {
+        "manifest": (
+            "title: 论文标题\n"
+            "author: [作者甲, 作者乙]\n"
+            "affiliation: 研究机构\n"
+            "abstract: 请概述问题、研究方法、主要结果和局限性。\n"
+            "keywords: [关键词一, 关键词二]\n"
+            "theme: academic\n"
+            "style: mono\n"
+            "lang: zh\n"
+            "pagination: balanced\n"
+            "imageLayout: auto\n"
+            "chapters: [paper.md]\n"
+        ),
+        "chapters": {
+            "paper.md": (
+                "# 引言\n\n说明研究问题和已有工作的局限。\n\n"
+                "# 方法\n\n给出实验设计与数据来源。\n\n"
+                "# 结果\n\n报告主要发现和不确定性。\n\n"
+                "# 讨论\n\n解释结果并说明适用范围。\n"
+            ),
+        },
+    },
     "report": {
         "manifest": (
             "title: My Report\n"

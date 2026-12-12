@@ -37,15 +37,8 @@ from .tablewidth import TABLE_BREAK_RULE, constrain_wide_tables
 from .errors import TypesetError
 from .xref import convert_references
 from .imageinfo import probe_image
-from .layout import (
-    BEAMER_MARGIN_Y_PT,
-    BEAMER_PAGE_HEIGHT_PT,
-    BEAMER_TEXT_WIDTH_PT,
-    MARGIN_Y_PT,
-    PAGE_HEIGHT_PT,
-    PAGE_WIDTH_PT,
-    TEXT_WIDTH_PT,
-)
+from .gallery import plan_document, render_gallery
+from .layout import KNOWN_THEMES, PAPER_GUTTER_PT, STYLES, design, image_area
 
 IMAGE_CALL_RE = re.compile(r'#image\(\s*"([^"\n]+)"\s*(?:,\s*((?:[^(\)"\n]|"(?:\\.|[^"\\])*")*))?\)')
 # Skip quoted alt text when scanning the converter's named arguments.
@@ -54,7 +47,6 @@ IMAGE_DIMENSION_RE = re.compile(
 )
 HEADING_LINE_RE = re.compile(r"(?m)^= (.+)$")
 MAKE_TITLE_CALL_RE = re.compile(r"(?m)^#doc-make-title\(\)\s*\n?")
-KNOWN_THEMES = ("minimal", "report", "beamer", "homework")
 
 # Font families with real multi-weight support across platforms.
 # Sans is the default: CJK sans + Latin sans keeps inline English, digits and
@@ -106,6 +98,13 @@ def _literal(node: Node) -> str:
 
 
 class _DocumentGenerator(md2typst.TypstGenerator):
+    galleries = None
+
+    def visit_Paragraph(self, node: Paragraph) -> str:
+        if self.galleries and id(node) in self.galleries:
+            return render_gallery(self.galleries[id(node)], self, self.theme)
+        return super().visit_Paragraph(node)
+
     def _scan_nodes(self, nodes: object, needed: set[str]) -> None:
         # md2typst's package scan follows children and items. Table cells
         # live under header and rows, so table-only math otherwise lacks mi.
@@ -159,7 +158,8 @@ class _ModernGenerator(_DocumentGenerator):
 
     def visit_Paragraph(self, node: Paragraph) -> str:
         content = super().visit_Paragraph(node)
-        if len(node.children) == 1 and isinstance(node.children[0], Image):
+        if (len(node.children) == 1 and isinstance(node.children[0], Image)
+                and not (self.galleries and id(node) in self.galleries)):
             return f"#align(center)[{content}]"
         return content
 
@@ -188,10 +188,16 @@ class _ModernGenerator(_DocumentGenerator):
         return f'#ts-alert(rgb("{ink}"), [{zh if self.lang == "zh" else en}])[\n{content}\n]'
 
 
-def convert_markdown_body(markdown: str, *, modern: bool = False, lang: str = "zh") -> str:
-    document = md2typst.get_parser().parse(markdown)
+def convert_markdown_body(markdown: str, *, modern: bool = False, lang: str = "zh",
+                          base_dir=None, theme="minimal", image_layout="single") -> str:
+    document = fold_image_attrs(md2typst.get_parser().parse(markdown))
     generator = _ModernGenerator(lang) if modern else _DocumentGenerator()
-    return generator.generate(fold_image_attrs(document))
+    if base_dir is not None and "![" in markdown:
+        generator.theme = theme
+        document, plans = plan_document(document, Path(base_dir), theme, image_layout)
+        if image_layout in ("auto", "pairs"):
+            generator.galleries = plans
+    return generator.generate(document)
 
 def build_preamble(
     lang: str,
@@ -210,18 +216,56 @@ def build_preamble(
     style="classic" keeps the original look so existing documents do not
     change; style="modern" layers the redesigned hierarchy on top.
     """
+    enhanced = theme == "academic" or style in STYLES[1:]
     base = _build_theme_preamble(
         lang, numbering, theme, heading_numbering, accent,
-        footer if style != "modern" else "", title, author
+        "" if enhanced else footer, title, author
     )
-    if style != "modern":
+    if not enhanced:
         return base
     heading_rule = (
         '"1.1"' if heading_numbering and theme != "beamer" else "none"
     )
     label = footer or (title if theme in ("beamer", "report") else "")
     return (base + _modern_style_block(theme, accent, font_family, heading_rule)
-            + "\n" + _modern_footer(label, numbering, theme == "beamer"))
+            + "\n" + _variant(theme, style) + _modern_footer(label, numbering, theme == "beamer"))
+
+
+def _variant(theme, style):
+    rules = ""
+    if style == "editorial":
+        rules = """// Editorial: serif text, warm headings and rules.
+#set text(fill: rgb("#342F2A"))
+#show heading.where(level: 1): set text(fill: ts-accent)
+#show heading.where(level: 2): set text(fill: rgb("#342F2A"))
+#show heading.where(level: 3): set text(style: "italic")
+#show raw.where(block: true): set block(fill: rgb("#F7F4EF"), radius: 0pt)
+#set table(fill: (x,y) => if y == 0 { rgb("#F5EEE4") })
+"""
+    elif style == "mono":
+        rules = """// Low-ink tables and figures for print.
+#set text(fill: black)
+#show heading: set text(fill: black)
+#set table(fill: none, stroke: (x,y) => if y == 0 { (top: 1pt, bottom: 0.6pt) })
+#show raw.where(block: true): set block(fill: none, stroke: 0.45pt + luma(160), radius: 0pt)
+#show raw: set text(fill: black)
+#show figure.caption: set text(fill: luma(65))
+"""
+    if theme == "academic":
+        rules += f"""#set page(columns: 2)
+#set columns(gutter: {PAPER_GUTTER_PT}pt)
+#set text(size: 10pt)
+#set par(leading: 0.54em, spacing: 0.55em, justify: true)
+#show heading.where(level: 1): set text(size: 13pt, fill: black)
+#show heading.where(level: 2): set text(size: 11pt, fill: black)
+#show heading.where(level: 3): set text(size: 10pt, fill: black)
+#show heading: set block(above: 10pt, below: 5pt)
+#show table: set text(size: 8.5pt)
+#set table(inset: (x: 3pt, y: 4pt))
+#show raw.where(block: true): set text(size: 8pt)
+#show figure.caption: set text(size: 8.5pt)
+"""
+    return rules
 
 
 def _modern_footer(label: str, numbering: bool, slide: bool) -> str:
@@ -410,11 +454,15 @@ def _modern_style_block(theme: str, accent: str, font_family: str, heading_rule:
     // `layout` hands the available width to a callback as a dictionary.
     layout(avail => {{
       {TABLE_BREAK_RULE}
-      let width = calc.min(measure(it, width: avail.width).width + 0.1pt, avail.width)
+      let natural = measure(it, width: avail.width)
+      let width = calc.min(natural.width + 0.1pt, avail.width)
       {"set align(center)" if slide else ""}
-      block(width: width, {"align(left, it)" if slide else "it"})
-      v(-0.55em)
-      line(length: width, stroke: 0.7pt + ts-accent)
+      // Move a short table as a unit, including its closing rule.
+      block(width: width, breakable: natural.height > 180pt, {{
+        {"align(left, it)" if slide else "it"}
+        v(-0.55em)
+        line(length: 100%, stroke: 0.7pt + ts-accent)
+      }})
     }})
   }}
   v(1.1em)
@@ -465,7 +513,7 @@ def _document_block(settings: dict, title: str | None) -> str:
     return "#set document(" + ", ".join(parts) + ")\n"
 
 
-def _author_markup(settings: dict) -> str:
+def _author_markup(settings: dict, inline_notes: list[str] | None = None) -> str:
     """Author names joined with commas, each carrying its cover footnote."""
     author = settings.get("author")
     notes = settings.get("authorNotes")
@@ -481,7 +529,12 @@ def _author_markup(settings: dict) -> str:
         clean = name.strip()
         if clean and clean in notes:
             note = str(notes[clean]).strip()
-            rendered.append(f"{_escape(clean)}#footnote[{_escape(note)}]")
+            if inline_notes is None:
+                rendered.append(f"{_escape(clean)}#footnote[{_escape(note)}]")
+            else:
+                if note not in inline_notes:
+                    inline_notes.append(note)
+                rendered.append(f"{_escape(clean)}#super[{inline_notes.index(note) + 1}]")
         elif clean:
             rendered.append(_escape(clean))
     return ", ".join(rendered)
@@ -623,14 +676,6 @@ def _escape_tildes(body: str) -> str:
     return "\n".join(out)
 
 
-def _image_area(theme: str) -> tuple[float, float]:
-    if theme == "beamer":
-        return BEAMER_TEXT_WIDTH_PT, (BEAMER_PAGE_HEIGHT_PT - 2 * BEAMER_MARGIN_Y_PT) * 0.82
-    if theme == "homework":
-        return PAGE_WIDTH_PT - 4 * 72 / 2.54, PAGE_HEIGHT_PT - 4 * 72 / 2.54
-    return TEXT_WIDTH_PT, PAGE_HEIGHT_PT - 2 * MARGIN_Y_PT
-
-
 def relocate_image_paths(source: str, prefix: str) -> str:
     """Rewrite #image() paths for a .typ file moved into a build directory."""
     if not prefix:
@@ -647,7 +692,7 @@ def relocate_image_paths(source: str, prefix: str) -> str:
 
 def _constrain_images(body: str, base_dir: Path, theme: str = "minimal") -> str:
     """Preserve requested sizes within the page and fit unsized images at 96 dpi."""
-    body_width, body_height = _image_area(theme)
+    body_width, body_height = image_area(theme)
 
     def replace(match) -> str:
         raw_path, extra = match.group(1), (match.group(2) or "").strip()
@@ -812,20 +857,10 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     heading_numbering = settings.get("headingNumbering", True)
     if not isinstance(heading_numbering, bool):
         heading_numbering = True
-    accent = settings.get("accent") if isinstance(settings.get("accent"), str) else "blue"
-    if accent not in _THEME_COLORS:
+    style, font_family, accent = design(settings)
+    if not isinstance(accent, str) or accent not in _THEME_COLORS:
         accent = "blue"
     footer = settings.get("footer") if isinstance(settings.get("footer"), str) else ""
-    style = settings.get("style") if isinstance(settings.get("style"), str) else "classic"
-    if style not in ("classic", "modern"):
-        style = "classic"
-    font_family = (
-        settings.get("fontFamily")
-        if isinstance(settings.get("fontFamily"), str)
-        else "sans"
-    )
-    if font_family not in _FONT_FAMILIES:
-        font_family = "sans"
     theme = settings.get("theme") if isinstance(settings.get("theme"), str) else None
     if theme not in KNOWN_THEMES:
         theme = "minimal"
@@ -844,7 +879,11 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     if has_citations(markdown):
         markdown, bib_path = resolve_bibliography(markdown, Path(base_dir) if base_dir else Path("."))
     try:
-        body = convert_markdown_body(markdown, modern=style == "modern", lang=lang)
+        enhanced = style != "classic" or theme == "academic"
+        body = convert_markdown_body(
+            markdown, modern=enhanced, lang=lang, base_dir=base_dir,
+            theme=theme, image_layout=settings.get("imageLayout", "single"),
+        )
     except Exception as error:  # parser internals raise assorted types
         raise TypesetError("CONVERT_FAILED", f"markdown conversion failed: {error}") from error
     # md2typst renders its own title block from frontmatter title keys; the
@@ -864,7 +903,7 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     body = convert_figures(body, lang)
     body = bind_table_captions(body, lang)
     body = convert_figure_refs(body)
-    if style == "modern":
+    if enhanced:
         body = constrain_wide_tables(body)
     # Citations come last: they turn escaped "[@key]" into #cite(<key>).
     if bib_path is not None or bib_placeholder in body:
@@ -895,6 +934,8 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     )
     if resolved:
         front += _document_block(settings, resolved)
+    if settings.get("pagination") == "balanced" and theme != "beamer":
+        front += "// typeset-mcp pagination slot\n"
     if base_dir is not None:
         front += _inline_stylesheets(settings, Path(base_dir))
 
@@ -906,10 +947,10 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
             body = f"= {title}\n\n" + body
         return front + "\n" + body
 
-    if theme in ("report", "beamer"):
+    if theme in ("report", "beamer", "academic"):
         if resolved:
             body = _strip_leading_heading(body, resolved)
-            if theme == "report":
+            if theme in ("report", "academic"):
                 body = _promote_headings(body)
         cover = front_pages(settings, theme, resolved)
         return front + "\n" + cover + "\n" + body
@@ -924,6 +965,8 @@ def front_pages(settings: dict, theme: str, title: str | None) -> str:
     """Shared cover and optional report contents for documents and books."""
     if not title:
         return ""
+    if theme == "academic":
+        return _paper_header(settings, title)
     if theme == "report":
         cover = build_cover(settings, title)
         if choose_layout(settings) != "minimal" and settings.get("outline", True):
@@ -931,9 +974,40 @@ def front_pages(settings: dict, theme: str, title: str | None) -> str:
             cover += f"\n#outline(title: [{label}], depth: 2)\n#pagebreak()\n"
         return cover
     if theme == "beamer":
-        if settings.get("style") == "modern":
+        if settings.get("style") in ("modern", "editorial"):
             return modern_cover(settings, title, slide=True)
         return _cover_block(title, settings.get("subtitle"), settings.get("author"),
                             settings.get("date"), sizes=(32, 18, 14),
                             author_notes=settings.get("authorNotes"))
     return ""
+
+
+def _paper_header(settings: dict, title: str) -> str:
+    """Full-width title and metadata above two flowing columns on page one."""
+    zh = settings.get("lang", "zh") == "zh"
+    parts = [
+        '#place(top + center, scope: "parent", float: true, clearance: 14pt)[',
+        '#set par(justify: false, leading: 0.56em)',
+        '#align(center)[',
+        f'#text(size: 18pt, weight: 700)[{_escape(title)}]',
+    ]
+    # A floating title cannot emit footnotes on the parent page. Keep the
+    # corresponding author and equal-contribution notes with the byline.
+    notes = []
+    authors = _author_markup(settings, notes)
+    for key, size in (("subtitle", 12), ("author", 11), ("affiliation", 10), ("date", 9)):
+        if settings.get(key):
+            value = authors if key == "author" else _escape(str(settings[key]))
+            parts.append(f'#v(5pt)\n#text(size: {size}pt)[{value}]')
+    if notes:
+        values = "   ".join(f"#super[{i}] {_escape(note)}" for i, note in enumerate(notes, 1))
+        parts.append(f'#v(4pt)\n#text(size: 8pt)[{values}]')
+    parts.append("]\n#set align(left)")
+    for label, value in [
+        ("摘要" if zh else "Abstract", settings.get("abstract")),
+        ("关键词" if zh else "Keywords", " · ".join(map(str, settings.get("keywords") or []))),
+    ]:
+        if value:
+            parts.append(f'#v(6pt)\n#block(width: 100%)[#strong[{label}] #h(5pt) #text("{_escape(str(value))}")]')
+    parts.append("]")
+    return "\n".join(parts) + "\n"

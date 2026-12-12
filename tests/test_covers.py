@@ -32,21 +32,24 @@ class ChooseLayoutTest(unittest.TestCase):
         for layout in COVER_LAYOUTS:
             self.assertEqual(choose_layout({"title": "t", "cover": layout}), layout)
 
-    def test_course_information_selects_course(self):
-        self.assertEqual(choose_layout({"title": "t", "course": "net"}), "course")
-        self.assertEqual(choose_layout({"title": "t", "studentId": "1"}), "course")
+    def test_course_information_preserves_default(self):
+        self.assertEqual(choose_layout({"title": "t", "course": "net"}), "formal")
+        self.assertEqual(choose_layout({"title": "t", "studentId": "1"}), "formal")
 
     def test_title_only_still_gets_a_full_cover(self):
         # A report with just a title is common; it must keep its cover page
         # and outline. minimal has to be asked for by name.
-        self.assertEqual(choose_layout({"title": "t"}), "plain")
+        self.assertEqual(choose_layout({"title": "t"}), "formal")
 
-    def test_author_or_date_selects_plain(self):
-        self.assertEqual(choose_layout({"title": "t", "author": "a"}), "plain")
-        self.assertEqual(choose_layout({"title": "t", "date": "2026"}), "plain")
+    def test_letter_aliases_and_body_styles(self):
+        for style in ("classic", "modern", "mono", "editorial"):
+            self.assertEqual(choose_layout({"style": style}), "formal")
+            for code, name in zip("ABC", ("formal", "technical", "bold")):
+                self.assertEqual(build_cover({"style": style, "title": "T", "cover": code}),
+                                 build_cover({"style": style, "title": "T", "cover": name}))
 
     def test_unknown_value_falls_back(self):
-        self.assertEqual(choose_layout({"title": "t", "cover": "fancy", "author": "a"}), "plain")
+        self.assertEqual(choose_layout({"title": "t", "cover": "fancy", "author": "a"}), "formal")
 
 
 class BuildCoverTest(unittest.TestCase):
@@ -76,7 +79,7 @@ class RealBuildTest(unittest.TestCase):
 
     def test_course_cover_shows_the_course_table(self):
         receipt = _build(self, [
-            "title: 实验报告", "author: Student", "course: 计算机网络",
+            "title: 实验报告", "cover: course", "author: Student", "course: 计算机网络",
             "studentId: \"20260000\"", "date: \"2026-12-11\"",
         ])
         pages, text = self._pages_text(receipt)
@@ -85,6 +88,22 @@ class RealBuildTest(unittest.TestCase):
         self.assertIn("课程", flat)
         self.assertIn("计算机网络", flat)
         self.assertIn("学号", flat)
+
+    def test_new_covers_preserve_metadata_and_outlines(self):
+        for option in ("", "cover: A", "cover: B", "cover: C"):
+            with self.subTest(option=option):
+                receipt = _build(self, [
+                    "title: 视觉巡线", "author: Lee", "course: Robotics", "style: editorial",
+                    "studentId: S123", "reportNo: LAB-07", "date: 2026-12-12",
+                    "environment: Gazebo", "coverImage: track", option,
+                ])
+                pages = PdfReader(receipt["output"]).pages
+                self.assertEqual(len(pages), 3)
+                cover = "".join(pages[0].extract_text().split())
+                for item in ("视觉巡线", "Lee", "Robotics", "S123", "LAB-07", "2026-12-12", "Gazebo"):
+                    self.assertIn(item, cover)
+                self.assertEqual("闭合黄线" in cover, option == "cover: B")
+                self.assertTrue(pages[1].get("/Annots"))
 
     def test_minimal_cover_does_not_take_a_page(self):
         receipt = _build(self, ["title: 速查表", "subtitle: 复习用", "cover: minimal"])

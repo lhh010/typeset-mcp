@@ -19,6 +19,7 @@ from pathlib import Path
 from pypdf import PdfReader
 
 from .errors import TypesetError
+from .quality import page_geometry, quality_score
 from .layout import CJK_EM, LATIN_EM, MARGIN_X_PT
 
 MAX_PER_CODE = 6
@@ -376,6 +377,12 @@ def _detect_tables(runs: list[dict]) -> list[dict]:
             for earlier, later in zip(entries, entries[1:])
         ]
         median_pitch = sorted(pitches)[len(pitches) // 2] if pitches else 0.0
+        # Two flowing columns share baselines, but most of their rows are
+        # two long lines of prose at the document's normal line spacing.
+        if (entries[0]["columns"] == 2 and median_pitch < 17
+                and sum(sum(len(r["text"]) >= 24 for r in e["row"]) >= 2
+                        for e in entries) > len(entries) / 2):
+            continue
         tables.append(
             {
                 "rows": len(entries),
@@ -457,6 +464,10 @@ def audit_pdf(path: Path) -> dict:
     """Audit a built PDF and return findings plus metrics."""
     reader = _open(path)
     findings: list[PdfFinding] = []
+    try:
+        geometry = page_geometry(path)
+    except (OSError, RuntimeError, ValueError):
+        geometry = []
     body_sizes: Counter[float] = Counter()
     page_walks: list[dict] = []
     fonts_by_name: dict[str, dict] = {}
@@ -532,6 +543,9 @@ def audit_pdf(path: Path) -> dict:
                 if smallest_bottom is None or run["size"] < smallest_bottom[1]:
                     smallest_bottom = (number, run["size"])
         if not runs:
+            all_page_tables.append([])
+            if geometry and geometry[number - 1]["images"]:
+                continue
             findings.append(
                 PdfFinding(
                     "BLANK_PAGE",
@@ -548,6 +562,10 @@ def audit_pdf(path: Path) -> dict:
             table_geometry.append({"page": number, "tables": page_tables[:6]})
         text_area_edge = width - MARGIN_X_PT
         for table in page_tables:
+            # Two-column paragraphs can look like tables to the run grouping
+            # heuristic. Check actual text bounds before trusting its estimate.
+            if geometry and 0 < geometry[number - 1]["rightmost"] <= text_area_edge + 6:
+                continue
             if table["rows"] >= 3 and table["rightPt"] > text_area_edge + 6.0:
                 findings.append(
                     PdfFinding(
@@ -562,7 +580,7 @@ def audit_pdf(path: Path) -> dict:
         full_text = " ".join(run["text"] for run in runs)
         if re.search(r"{{@[a-zA-Z0-9_-]+}}", full_text):
             findings.append(
-                Finding(
+                PdfFinding(
                     "XREF_SYNTAX_LEAKED",
                     "error",
                     number,
@@ -572,7 +590,7 @@ def audit_pdf(path: Path) -> dict:
             )
         if re.search(r"{#[a-zA-Z0-9_-]+}", full_text):
             findings.append(
-                Finding(
+                PdfFinding(
                     "XREF_LABEL_LEAKED",
                     "error",
                     number,
@@ -587,7 +605,7 @@ def audit_pdf(path: Path) -> dict:
             edge = run["x"] + _estimated_width(run["text"], run["size"])
             if edge > width + OVERFLOW_SLACK_PT or run["x"] < -1:
                 overflow_samples.append(run["text"][:28])
-        if overflow_samples:
+        if overflow_samples and (not geometry or geometry[number - 1]["overflow"]):
             findings.append(
                 PdfFinding(
                     "TEXT_OVERFLOW_RISK",
@@ -681,6 +699,7 @@ def audit_pdf(path: Path) -> dict:
         "counts": dict(counts),
         "findingsTruncated": sum(counts.values()) - len(capped),
         "findings": [asdict(f) for f in capped],
+        "quality": quality_score(geometry, findings),
         "metrics": {
             "pages": len(reader.pages),
             "chars": total_chars,

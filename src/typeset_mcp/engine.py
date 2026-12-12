@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from .imageresize import batch_optimize
 from .mdconvert import markdown_to_typst, relocate_image_paths
 from .mdlint import validate_markdown
 from .publish import _fingerprint
+from .quality import page_geometry, pagination_cost, sparse_pages
 
 _cache_dir: Path | None = None
 
@@ -78,6 +80,54 @@ def compile_pdf(
     }
 
 
+def compile_layout(source: str, typ: Path, pdf: Path, root: Path, settings: dict) -> dict:
+    """Compare line spacing options using actual output, keeping the winning draft pair."""
+    typ.write_text(source, encoding="utf-8")
+    result = compile_pdf(typ, pdf, root=root)
+    if settings.get("pagination") != "balanced" or settings.get("theme") == "beamer":
+        return result
+    baseline = page_geometry(pdf)
+    best = pagination_cost(baseline)
+    report = dict(selected="normal", attempts=1, beforePages=len(baseline),
+                  beforeSparse=sparse_pages(baseline), afterSparse=sparse_pages(baseline))
+    result["pagination"] = report
+    if len(baseline) <= 1:
+        return result
+    paper = settings.get("theme") == "academic"
+    variants = [("compact", .50, .48), ("open", .60, .62)] if paper else [
+        ("compact", .68, .56), ("open", .87, .78)]
+    # Keep source-relative links working by compiling at the real source path.
+    # Trial PDFs stay private until a candidate wins. Explicit stylesheets
+    # come after the insertion point and retain their precedence.
+    winner = source
+    with tempfile.TemporaryDirectory(dir=pdf.parent) as scratch:
+        try:
+            for name, leading, spacing in variants:
+                rule = f"#set par(leading: {leading}em, spacing: {spacing}em)"
+                trial = source.replace("// typeset-mcp pagination slot", rule, 1)
+                if trial == source:
+                    break
+                typ.write_text(trial, encoding="utf-8")
+                output = Path(scratch) / f"{name}.pdf"
+                report["attempts"] += 1
+                try:
+                    candidate = compile_pdf(typ, output, root=root)
+                    pages = page_geometry(output)
+                except (TypesetError, RuntimeError, ValueError) as exc:
+                    report.setdefault("skipped", []).append({"name": name, "reason": str(exc)[:160]})
+                    continue
+                result["ms"] += candidate["ms"]
+                cost = pagination_cost(pages)
+                if cost < best and len(pages) <= len(baseline):
+                    output.replace(pdf)
+                    winner, best = trial, cost
+                    result["bytes"] = candidate["bytes"]
+                    report.update(selected=name, afterSparse=sparse_pages(pages))
+        finally:
+            typ.write_text(winner, encoding="utf-8")
+    return result
+
+
 def _artifact_paths(path: Path, settings: dict) -> tuple[Path, Path, str]:
     """Draft pair locations; buildDir moves them into a subdirectory."""
     build_dir = settings.get("buildDir")
@@ -119,8 +169,7 @@ def typeset_markdown(path: Path) -> dict:
     typ_path, pdf_path, prefix = _artifact_paths(path, settings)
     if prefix:
         source = relocate_image_paths(source, prefix)
-    typ_path.write_text(source, encoding="utf-8")
-    receipt = compile_pdf(typ_path, pdf_path, root=path.parent)
+    receipt = compile_layout(source, typ_path, pdf_path, path.parent, settings)
     pages = len(PdfReader(str(pdf_path)).pages)
     receipt.update(
         {

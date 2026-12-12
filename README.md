@@ -113,6 +113,7 @@ Choose a page layout with `theme` and a visual treatment with `style`.
 | `report` | Reports, papers | Cover + outline + body |
 | `homework` | Problem sets | Compact info header, no cover |
 | `beamer` | Presentations | 16:9 slides, one `##` per slide |
+| `academic` | Research papers | Full-width title, abstract and keywords above two A4 columns |
 
 ```yaml
 ---
@@ -127,11 +128,16 @@ footer: Internal Draft
 ```
 
 See [the one-page Markdown example](examples/modern.md) for a complete
-document. `style: modern` adds a vector cover to reports and presentations,
+document. `style: modern` adds a vector title slide to presentations,
 a page count, a slide progress bar, centred standalone images, and alternating
 table rows. Use `outline: false` to skip a report's contents page or
-`cover: minimal` to keep the title on the first body page. Selecting an
-explicit report cover takes precedence over the vector cover.
+`cover: minimal` to keep the title on the first body page.
+
+Reports default to `cover: A` (`formal`) regardless of body style.
+Select `B` (`technical`) for a diagram and metadata grid or `C` (`bold`)
+for a dark title page. B accepts `coverImage: images/diagram.png` or
+`coverImage: track` for a line-following robot schematic. The previous
+`plain`, `course`, `titlepage` and `minimal` layouts remain selectable.
 
 Use `blue`, `teal`, `green`, `orange`, `purple`, `gray` or `dark` for
 `accent`. Put shared visual settings in `typeset.yaml` for single-file builds
@@ -145,6 +151,34 @@ Modern documents support GitHub-style alerts. The five labels are
 > [!TIP]
 > Review the rendered pages before publishing.
 ```
+
+### Planning a paper or image-rich report
+
+For a paper, try [the Markdown example](examples/academic.md) or run
+`create_project(path="my-paper", template="academic")`. This is a general
+two-column design. Check the venue's requirements before a submission.
+
+| Setting | Effect |
+|---|---|
+| `style: editorial` | Serif body, warm accents, muted code and table backgrounds |
+| `style: mono` | Low-ink print layout, unshaded tables and outlined code. Figures retain their original colours. |
+| `imageLayout: auto` | Size standalone images from their aspect ratios. Keep large screenshots legible and pair compatible neighbours. |
+| `imageLayout: pairs` | Place two consecutive unsized images per row, with numbered alt text. |
+| `pagination: balanced` | For multipage documents, compare up to three real builds and keep the best draft pair. |
+
+The default `imageLayout: single` keeps a common scale for unsized
+standalone screenshots in each section. At equal capture zoom, text in
+400 px and 600 px wide crops stays the same size. Both crops shrink
+together when needed. Galleries share that scale within each group.
+Very different resolutions, panoramas and long captures fit separately.
+Set explicit dimensions for individual exceptions. `measure_document`
+reports fitted sizes in `images` and gallery geometry in `imageRows`.
+
+`audit_document` returns `quality.score` (0–100) for PDFs. The
+`deductions` array gives reason codes, affected page counts, up to twelve
+example pages and points per category. Document-level issues use page 0.
+The score is a review aid. It cannot judge the accuracy of captions, tiny
+text inside screenshots, or a publisher's layout requirements.
 
 ## Features
 

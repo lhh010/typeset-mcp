@@ -92,6 +92,11 @@ def validate_document(path: str) -> dict:
 def typeset_document(path: str) -> dict:
     """Convert a Markdown document to PDF via the Typst engine.
 
+    Use theme: academic for papers, imageLayout: auto for image groups,
+    and pagination: balanced to compare spacing on multipage documents.
+    Reports default to cover A (formal). B accepts a technical coverImage,
+    C uses a dark background. Unsized screenshots share a scale by section.
+
     Runs validation first and refuses to build while error findings
     exist (re-run validate_document for the list). Writes the draft pair
     <stem>.build.typ and <stem>.build.pdf beside the document; the
@@ -110,7 +115,8 @@ def measure_document(path: str) -> dict:
     Returns table widths, code line widths, image sizes, and a rough page
     count, each compared against the text area (textWidthPt). Run it when
     planning a long or dense document; risks name TABLE_TOO_WIDE,
-    CODE_LINE_TOO_LONG, and IMAGE_TOO_WIDE with line numbers.
+    CODE_LINE_TOO_LONG, and IMAGE_TOO_WIDE with line numbers. imageRows
+    gives planned point sizes for auto and pairs layouts.
     """
     return _measure_document(resolve(path))
 
@@ -133,7 +139,8 @@ def audit_document(path: str) -> dict:
     Findings come from the rendered output: unembedded fonts (error),
     missing text layer (error), text near page edges, orphan headings,
     and blank pages (advisories). Fix errors; weigh advisories against
-    what the reader feels. Geometry estimates are approximate by design.
+    what the reader feels. PDF quality.score is a heuristic out of 100 with
+    per-page deductions. Inspect rendered images before publishing.
     """
     source = resolve(path)
     return audit_office(source) if source.suffix.lower() in OFFICE_FORMATS else audit_pdf(source)
@@ -176,7 +183,7 @@ def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> l
 def create_project(path: str, template: str = "report") -> dict:
     """Scaffold a new project from a named template.
 
-    Available templates: report (multi-chapter book with cover and outline),
+    Available templates: academic (two-column paper), report (multi-chapter book with cover and outline),
     homework (compact answer sheet with student info header, no cover page),
     slides (beamer presentation). Creates a manifest (book.yaml/project.yaml)
     plus chapter files; call typeset_project on the manifest after editing.

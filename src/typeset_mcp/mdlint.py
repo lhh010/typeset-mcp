@@ -20,9 +20,11 @@ from pathlib import Path
 import yaml
 
 from .errors import TypesetError
+from .covers import COVER_ALIASES, COVER_LAYOUTS, choose_layout
 from .imageinfo import SUPPORTED_FORMATS, probe_image
 from .layout import TEXT_WIDTH_PT
 from .projectconfig import load_project_config
+from .layout import KNOWN_THEMES
 
 KNOWN_FRONTMATTER: dict[str, str] = {
     "title": "str",
@@ -41,7 +43,13 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "bibStyle": "str",
     "bibTitle": "str",
     "cover": "str",
+    "coverImage": "str",
+    "environment": "str",
     "outline": "bool",
+    "abstract": "str",
+    "affiliation": "str",
+    "pagination": "str",
+    "imageLayout": "str",
     "course": "str",
     "institution": "str",
     "department": "str",
@@ -52,7 +60,6 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "stylesheet": "str|list",
     "buildDir": "str",
 }
-KNOWN_THEMES = ("minimal", "report", "beamer", "homework")
 
 FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
@@ -170,18 +177,31 @@ def validate_markdown(path: Path) -> dict:
                 )
             )
 
+    settings = {**config, **frontmatter}
+    if settings.get("theme") == "report":
+        cover = str(settings.get("cover", "formal")).strip()
+        if cover.upper() not in COVER_ALIASES and cover.lower() not in COVER_LAYOUTS:
+            findings.append(Finding("LAYOUT_OPTION", "error", 1, f"Invalid cover '{cover}'.",
+                                    "Choose A, B, C, or " + ", ".join(COVER_LAYOUTS) + "."))
+        image = settings.get("coverImage")
+        if choose_layout(settings) == "technical" and isinstance(image, str) and image != "track":
+            file = path.parent / image
+            if not file.is_file() or file.suffix.lower().lstrip(".") not in SUPPORTED_FORMATS:
+                findings.append(Finding("MISSING_IMAGE", "error", 1, f"Cannot load cover image '{image}'.",
+                                        "Use a local image path or coverImage: track."))
     stats = _check_structure(body, base, path.parent, findings)
     if (
-        frontmatter.get("theme") in ("report", "beamer", "homework")
+        (frontmatter.get("theme") or config.get("theme")) in ("report", "beamer", "homework", "academic")
         and not stats.get("h1")
         and not frontmatter.get("title")
+        and not config.get("title")
     ):
         findings.append(
             Finding(
                 "REPORT_NEEDS_TITLE",
                 "error",
                 1,
-                f"theme '{frontmatter.get('theme')}' needs a title for the cover slide (frontmatter 'title' or a level-1 heading)",
+                "This theme needs a title in frontmatter, typeset.yaml or a level-1 heading.",
                 "",
             )
         )
@@ -296,6 +316,11 @@ def _split_frontmatter(text: str, findings: list[Finding]) -> tuple[dict, str, i
 
 
 def _check_frontmatter(frontmatter: dict, findings: list[Finding]) -> None:
+    for key, options in (("pagination", ("normal", "balanced")),
+                         ("imageLayout", ("single", "auto", "pairs"))):
+        if isinstance(frontmatter.get(key), str) and frontmatter[key] not in options:
+            findings.append(Finding("LAYOUT_OPTION", "error", 1,
+                                    f"Invalid {key} value.", "Choose " + ", ".join(options) + "."))
     for key, value in frontmatter.items():
         spec = KNOWN_FRONTMATTER.get(key)
         if spec is None:

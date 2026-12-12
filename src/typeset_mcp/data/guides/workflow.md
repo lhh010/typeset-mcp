@@ -55,6 +55,18 @@ keys.
 
 ## Calibration
 
+- For `pagination: balanced`, inspect the receipt's `pagination` object.
+  A single page needs one pass. Multipage documents try up to three.
+  Prefer the draft with fewer overflowing pages, then fewer pages and
+  less unused space on interior pages. A tie keeps the original spacing.
+- PDF `quality.score` starts at 100. Read `quality.deductions` for error,
+  overflow, blank page, contrast, small footnote, orphan heading, wide table
+  and short-page penalties. Each category counts a page once. A hard error
+  caps the score at 49. A table continuation alone has no penalty.
+  Short-page checks skip the first and last pages, landscape layouts and
+  recognised contents pages. They use the lowest text or raster image in
+  the body. Check `geometryChecked` before relying on these measurements.
+  Always inspect diagrams and image readability directly.
 - An advisory is a risk signal, not a failure. Chasing every advisory
   burns turns; chase the ones that name real reader pain.
 - Re-run only what changed: content edits mean `typeset_document` then

@@ -1,24 +1,13 @@
-"""Cover pages with several layouts.
-
-The Typst for each layout lives in data/covers/*.typ as a template with
-@@NAME@@ placeholders, so this module only chooses a template and fills it
-in. `cover: plain | course | titlepage | minimal` selects one explicitly;
-when omitted, the layout is inferred from the frontmatter present.
-
-  plain     title, subtitle, author and date centred (the original look)
-  course    title, then a label/value table for course, student and date
-  titlepage full title page: title block up top, details at the bottom
-  minimal   title and one subtitle line only, for sheets and handouts
-"""
+"""Report covers are independent of the body style and slide title pages."""
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 
-COVER_LAYOUTS = ("plain", "course", "titlepage", "minimal")
-
-# Keys that only make sense on a course-style cover.
-COURSE_KEYS = ("course", "institution", "department", "studentId", "instructor")
+COVER_ALIASES = {"A": "formal", "B": "technical", "C": "bold"}
+COVER_LAYOUTS = (*COVER_ALIASES.values(), "plain", "course", "titlepage", "minimal")
 
 _TEMPLATE_DIR = Path(__file__).parent / "data" / "covers"
 
@@ -42,19 +31,11 @@ def _first(settings: dict, *keys: str) -> str:
 
 
 def choose_layout(settings: dict) -> str:
-    """Pick the layout named by `cover`, or infer one from the metadata.
-
-    Inference only chooses between plain and course: both are full cover
-    pages followed by an outline, so the document keeps its structure either
-    way. The minimal and titlepage layouts change that structure and must
-    be requested explicitly.
-    """
-    requested = settings.get("cover")
-    if isinstance(requested, str) and requested in COVER_LAYOUTS:
-        return requested
-    if any(_text(settings.get(key)) for key in COURSE_KEYS):
-        return "course"
-    return "plain"
+    """Use the printable cover unless the author selected another layout."""
+    requested = str(settings.get("cover", "")).strip()
+    if requested.lower() in COVER_LAYOUTS:
+        return requested.lower()
+    return COVER_ALIASES.get(requested.upper(), "formal")
 
 
 def _line(markup: str, prefix: str = "") -> str:
@@ -156,6 +137,45 @@ def modern_cover(settings: dict, title: str, *, slide: bool = False) -> str:
 BUILDERS = {"plain": _plain, "course": _course, "titlepage": _titlepage, "minimal": _minimal}
 
 
+def _report_cover(data: dict, layout: str) -> str:
+    from .mdconvert import _author_markup
+
+    zh = data.get("lang", "zh") == "zh"
+    title = _text(data["title"])
+    label = _first(data, "reportNo")
+    if not label:
+        prefix = re.match(r"^(实验报告|Lab Report)[:：]\s*(.+)$", title, re.I)
+        if prefix:
+            label, title = prefix.groups()
+        else:
+            label = "报告" if zh else "REPORT"
+    course = _first(data, "course")
+    header = " · ".join(filter(None, [_first(data, "institution"), _first(data, "department"), course]))
+    if layout == "bold" and re.fullmatch(r"[\u3400-\u9fff]{4}", title):
+        title = title[:2] + "#linebreak()" + title[2:]
+    details = [
+        ("实验环境", "Environment", _first(data, "environment")),
+        ("姓名" if course else "作者", "Author", _author_markup(data)),
+        ("学号", "Student ID", _first(data, "studentId")),
+        ("指导教师", "Instructor", _first(data, "instructor")),
+        ("日期", "Date", _first(data, "date")),
+    ]
+    rows = "".join(f"([{cn if zh else en}], [{value}]), " for cn, en, value in details if value)
+    graphic = ""
+    image = data.get("coverImage")
+    if layout == "technical" and image:
+        if image == "track":
+            graphic = (_TEMPLATE_DIR / "track.typ").read_text(encoding="utf-8")
+            if not zh:
+                graphic = graphic.replace("巡线小车", "Robot").replace("相机视野", "Camera view").replace("闭合黄线", "Track")
+        else:
+            path = json.dumps(str(image).replace("\\", "/"), ensure_ascii=False)
+            graphic = f'#image({path}, width: 100%, height: 244pt, fit: "contain")'
+    template = (_TEMPLATE_DIR / "report.typ").read_text(encoding="utf-8")
+    return (template + f'\n#ts-cover("{layout}", [{header}], [{label}], [{title}], '
+            f'[{_first(data, "subtitle")}], ({rows}), [{graphic}])\n')
+
+
 def build_cover(settings: dict, title: str | None = None) -> str:
     """Return Typst source for the cover page, or an empty string."""
     data = dict(settings)
@@ -163,6 +183,7 @@ def build_cover(settings: dict, title: str | None = None) -> str:
         data["title"] = title
     if not _text(data.get("title")):
         return ""
-    if data.get("style") == "modern" and not data.get("cover") and choose_layout(data) == "plain":
-        return modern_cover(data, str(data["title"]))
-    return BUILDERS[choose_layout(data)](data)
+    layout = choose_layout(data)
+    if layout in BUILDERS:
+        return BUILDERS[layout](data)
+    return _report_cover(data, layout)

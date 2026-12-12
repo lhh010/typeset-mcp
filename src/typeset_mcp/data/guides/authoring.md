@@ -20,17 +20,77 @@ These are the habits behind `validate_document`, `measure_document`, and
 
 `title` (str), `subtitle` (str), `author` (str or list), `date`
 (string or unquoted ISO date, both fine), `lang` (str, default zh),
-`theme` (minimal | report | homework | beamer), `numbering` (bool, page numbers,
+`theme` (minimal | report | homework | beamer | academic), `numbering` (bool, page numbers,
 default true), `headingNumbering` (bool, section numbers, default true — set false when
 titles carry manual numbers; when most headings already start with a number
 and you do not set this key, numbering switches off by itself so numbers
-are not doubled), `style` (classic | modern, see Visual style),
-`fontFamily` (sans | serif, modern style only), `keywords` (list of str),
+are not doubled), `style` (classic | modern | editorial | mono),
+`fontFamily` (sans | serif for styled documents), `keywords` (list of str),
 `stylesheet` (.typ path or list), `buildDir` (relative directory).
 Unknown keys are advisory findings; wrong types are errors with the
 expected type in the message.
 
+## Image size and pagination
+
+With `imageLayout: single` (default), unsized standalone raster images in
+one heading section share the same points per pixel. Prose and captions
+can separate the screenshots. A new heading resets the scale. At 96 dpi,
+400 × 200 px and 600 × 250 px print at 300 × 150 pt and 450 × 187.5 pt
+when space permits. If a larger crop needs shrinking, its peers shrink
+with it. This preserves matching font sizes when the original screenshots
+use the same pixel density and zoom. Explicit dimensions take precedence.
+
+`imageLayout: auto` considers adjacent image-only paragraphs, including
+images separated by blank lines. A prose paragraph starts a new group.
+Large landscape screenshots usually get their own row. A tall image
+gets a height limit. Small images stop at their natural 96 dpi size.
+Grouped images share a scale and use their alt text as numbered captions.
+
+Use `imageLayout: pairs` to request two per row. Panoramas and tall captures
+with a long side at least four times their short side get a separate row.
+If the scale needed to fit two images differs by more than a factor of
+two, they fit separately. Images up to 64 × 64 px keep their natural size.
+Inspect `measure_document.images` for `fitWidthPt`, `fitHeightPt` and
+`pointsPerPixel`. An `IMAGE_DETAIL_RISK` suggests checking legibility
+or splitting a long screenshot at a meaningful boundary. Explicit
+dimensions, inline images, table cells and labelled figures stay outside
+automatic groups. Keep captions short on slides. Preview tall images and
+text-heavy screenshots at the delivery size.
+
+```markdown
+![Original image](original.png)
+![Segmentation mask](mask.png)
+```
+
+`pagination: balanced` compares normal, compact and open paragraph spacing.
+It never changes the font size or an author's specified image dimensions.
+The default is `normal`. Slides retain their section breaks. Short styled
+tables up to 180pt high move together, while longer tables may span pages.
+
+## Academic papers
+
+Set `theme: academic` for A4, 10pt serif text and a 16pt gutter. Supply
+`title`, `author`, optional `authorNotes`, `affiliation`, `abstract` and
+`keywords` as frontmatter. Use plain text for the abstract. Start sections
+with `##`. No extra title or contents page is inserted. Keep the header
+short enough to fit on page one.
+
+With grouping enabled, a single diagram wider than one column and at
+least 1.8 times as wide as tall can float across both columns. Follow it
+with a separate paragraph beginning with the exact alt text and a colon.
+This keeps the caption attached to the diagram.
+
+```markdown
+![Figure 1](pipeline.png)
+
+*Figure 1: Processing stages and their outputs.*
+```
+
 ## Visual style
+
+`style: editorial` uses a serif body with warm accents. `style: mono`
+removes table shading and uses outlined code blocks for printing. Embedded
+images and syntax highlights may retain colour.
 
 Try `style: modern` with `accent: teal`. A4 reports use 22pt chapter
 headings and 15pt accent-coloured sections. Slides use 29pt section titles,
@@ -49,7 +109,7 @@ page counter and slide progress bar.
 - `fontFamily: serif` uses Noto Serif SC for a book-like feel. Screens show
   it less crisply at body size, and machines without the font fall back to
   a system serif.
-- Omitting `style` keeps the original look, so existing documents do not
+- Outside the academic theme, omitting `style` keeps the original look, so existing documents do not
   change when the server is upgraded.
 
 ### Alerts
@@ -69,15 +129,21 @@ The contents can include strong text, code and lists.
 
 | Layout | Look | Use it for |
 |---|---|---|
+| `A` / `formal` (default) | Centred title, double rule and aligned metadata | Printed reports |
+| `B` / `technical` | Left-aligned title, optional diagram and metadata grid | Engineering reports |
+| `C` / `bold` | Dark blue background, large ivory title | Digital editions |
 | `plain` | Title, subtitle, author and date, centred | Short reports |
 | `course` | Title, then a label/value block for course, student and date | Homework and lab reports |
 | `titlepage` | Title at the top, author/institution/date at the bottom | Theses and long reports |
 | `minimal` | Title and one subtitle line, no page of its own | Cheatsheets and handouts |
 
-Omit `cover` to infer a layout. Any of `course`, `institution`, `department`,
-`studentId` or `instructor` selects the course cover. Otherwise modern
-reports use a vector illustration with an optional `reportNo` label, and
-classic reports use `plain`. An explicit cover always wins.
+Omitting `cover` always selects A, including for modern and editorial
+reports and chapter manifests. Set `reportNo` for a custom label.
+`institution`, `department` and `course` form the running header.
+`environment`, `author`, `studentId`, `instructor` and `date` are optional.
+Quote student IDs to preserve leading zeros. On B, set `coverImage` to
+a local image path relative to the Markdown file, or use `track` for
+the built-in line-following robot schematic. Omit it for a text-only B.
 
 - `outline: false` skips the contents page while keeping a full report cover.
 - `minimal` takes no page and no outline, so a one-page sheet stays one page.
