@@ -466,7 +466,9 @@ def audit_pdf(path: Path) -> dict:
         page_walks.append(walk)
         for run in walk["runs"]:
             if run["size"] > 0:
-                body_sizes[round(run["size"], 1)] += 1
+                # Highlighters can emit a run for every token. Count text,
+                # so changing syntax colours cannot redefine the body size.
+                body_sizes[round(run["size"], 1)] += len(run["text"].strip())
         fonts_by_name.update(_page_fonts(page))
 
     body_size = body_sizes.most_common(1)[0][0] if body_sizes else 0.0

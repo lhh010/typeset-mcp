@@ -41,6 +41,7 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "bibStyle": "str",
     "bibTitle": "str",
     "cover": "str",
+    "outline": "bool",
     "course": "str",
     "institution": "str",
     "department": "str",

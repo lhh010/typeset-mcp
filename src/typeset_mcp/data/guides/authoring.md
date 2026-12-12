@@ -20,7 +20,7 @@ These are the habits behind `validate_document`, `measure_document`, and
 
 `title` (str), `subtitle` (str), `author` (str or list), `date`
 (string or unquoted ISO date, both fine), `lang` (str, default zh),
-`theme` (minimal | report | beamer), `numbering` (bool, page numbers,
+`theme` (minimal | report | homework | beamer), `numbering` (bool, page numbers,
 default true), `headingNumbering` (bool, section numbers, default true — set false when
 titles carry manual numbers; when most headings already start with a number
 and you do not set this key, numbering switches off by itself so numbers
@@ -32,12 +32,16 @@ expected type in the message.
 
 ## Visual style
 
-`style: modern` is the redesigned look: chapter headings at 22pt in a dark
-ink, section headings at 15pt black, subheadings in the accent colour, so
-the four levels are told apart by size and weight rather than colour alone.
-Chapter headings carry no rule underneath. Tables become three-line tables
-with a tinted header row, and paragraphs are separated by space instead of
-first-line indents.
+Try `style: modern` with `accent: teal`. A4 reports use 22pt chapter
+headings and 15pt accent-coloured sections. Slides use 29pt section titles,
+20pt body text and a progress bar. Single images and Mermaid diagrams are
+centred. Tables have a tinted header and alternating row shading.
+
+The same keys work in `typeset.yaml` and in a multi-chapter manifest.
+Choose an accent from `blue`, `teal`, `green`, `orange`, `purple`, `gray`
+or `dark`. A modern report or slide footer uses the title by default.
+Set `footer` to supply a shorter label. `numbering: false` hides the
+page counter and slide progress bar.
 
 - `fontFamily: sans` (default) uses Noto Sans SC with PingFang SC and
   Microsoft YaHei as fallbacks, so inline English, digits and identifiers
@@ -47,6 +51,17 @@ first-line indents.
   a system serif.
 - Omitting `style` keeps the original look, so existing documents do not
   change when the server is upgraded.
+
+### Alerts
+
+In modern documents, begin a block quote with `[!NOTE]`, `[!TIP]`,
+`[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`. The label follows `lang`.
+The contents can include strong text, code and lists.
+
+```markdown
+> [!TIP]
+> Check **every** page that contains a wide table.
+```
 
 ## Covers
 
@@ -59,12 +74,12 @@ first-line indents.
 | `titlepage` | Title at the top, author/institution/date at the bottom | Theses and long reports |
 | `minimal` | Title and one subtitle line, no page of its own | Cheatsheets and handouts |
 
-Omit `cover` and the layout is inferred: a document with any of `course`,
-`institution`, `department`, `studentId` or `instructor` gets the course cover;
-everything else gets `plain`. Both keep a cover page and an outline, so the
-document's structure does not change. `minimal` and `titlepage` are never
-inferred: ask for them explicitly.
+Omit `cover` to infer a layout. Any of `course`, `institution`, `department`,
+`studentId` or `instructor` selects the course cover. Otherwise modern
+reports use a vector illustration with an optional `reportNo` label, and
+classic reports use `plain`. An explicit cover always wins.
 
+- `outline: false` skips the contents page while keeping a full report cover.
 - `minimal` takes no page and no outline, so a one-page sheet stays one page.
 - `titlepage` also shows `reportNo` when present.
 - `cover` only applies to `theme: report`; beamer and homework ignore it.
@@ -74,6 +89,10 @@ inferred: ask for them explicitly.
 - Every body row must match the header's column count.
 - Under `style: modern` the header row is tinted and bold automatically;
   do not hand-format header cells with bold markers.
+- In modern tables with a long identifier, short columns keep their
+  natural widths and long fields share the remaining space. Leave
+  underscores and long numeric IDs intact. The renderer adds wrap
+  opportunities without inserting spaces into the identifier.
 - A4 portrait with 2.2 cm margins fits roughly 470pt of table; that is
   comfortable at 4-5 columns. `measure_document` estimates each table's
   width (`estWidthPt`) before you compile.

@@ -139,6 +139,20 @@ def _plain(settings: dict) -> str:
     )
 
 
+def modern_cover(settings: dict, title: str, *, slide: bool = False) -> str:
+    """Use the report number as a small running label when supplied."""
+    from .mdconvert import _author_markup
+
+    zh = settings.get("lang", "zh") == "zh"
+    default = ("演示文稿" if slide else "报告") if zh else ("PRESENTATION" if slide else "REPORT")
+    label = _first(settings, "reportNo") or default
+    template = (_TEMPLATE_DIR / "modern.typ").read_text(encoding="utf-8")
+    args = [_text(title), _first(settings, "subtitle"), _author_markup(settings),
+            _first(settings, "date"), label]
+    fields = ", ".join(f"[{value}]" for value in args)
+    return template + f"\n#ts-cover({fields}, slide: {str(slide).lower()})\n"
+
+
 BUILDERS = {"plain": _plain, "course": _course, "titlepage": _titlepage, "minimal": _minimal}
 
 
@@ -149,4 +163,6 @@ def build_cover(settings: dict, title: str | None = None) -> str:
         data["title"] = title
     if not _text(data.get("title")):
         return ""
+    if data.get("style") == "modern" and not data.get("cover") and choose_layout(data) == "plain":
+        return modern_cover(data, str(data["title"]))
     return BUILDERS[choose_layout(data)](data)

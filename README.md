@@ -64,6 +64,20 @@ Or with uv:
 | `create_project` | Scaffold a project from a template (report / homework / slides) |
 | `list_guides` / `read_guide` | Methodology guides for agents |
 
+### Checking the running server
+
+Call `list_guides` after an update. Every JSON receipt includes `server`,
+even when a tool reports an error. `loadedVersion` and `diskVersion` compare
+the release at startup with the current installation. `loadedCode` and
+`diskCode` compare short SHA-256 fingerprints of the package's Python files,
+so local edits are detectable even when the release number stays the same.
+
+If `server.stale` is `true`, read `server.warning`, restart the stdio server
+in your MCP client and retry the tool. A value of `null` means the check
+was incomplete. A process started before this feature was installed needs
+one restart to begin reporting its status. This check only covers the
+installation the server started from. It does not poll Git or reload code.
+
 ## Review Word and PowerPoint files
 
 Pass the original file to both tools, for example:
@@ -91,7 +105,7 @@ receipt includes the actual page count and dimensions of each rendered image.
 
 ## Themes
 
-Four themes × six accent colors:
+Choose a page layout with `theme` and a visual treatment with `style`.
 
 | Theme | Use case | Layout |
 |---|---|---|
@@ -106,9 +120,30 @@ title: My Document
 author: Your Name
 theme: report
 lang: zh
-accent: blue
+style: modern
+accent: teal
 footer: Internal Draft
 ---
+```
+
+See [the one-page Markdown example](examples/modern.md) for a complete
+document. `style: modern` adds a vector cover to reports and presentations,
+a page count, a slide progress bar, centred standalone images, and alternating
+table rows. Use `outline: false` to skip a report's contents page or
+`cover: minimal` to keep the title on the first body page. Selecting an
+explicit report cover takes precedence over the vector cover.
+
+Use `blue`, `teal`, `green`, `orange`, `purple`, `gray` or `dark` for
+`accent`. Put shared visual settings in `typeset.yaml` for single-file builds
+or in the chapter manifest for `typeset_project`. New report and slide
+templates use modern teal. Omitting `style` keeps the classic appearance.
+
+Modern documents support GitHub-style alerts. The five labels are
+`NOTE`, `TIP`, `IMPORTANT`, `WARNING` and `CAUTION`.
+
+```markdown
+> [!TIP]
+> Review the rendered pages before publishing.
 ```
 
 ## Features

@@ -3,8 +3,8 @@
 Typst sizes `columns: N` columns to their content. A cell holding a long
 identifier with no spaces has nowhere to break, so its column grows until the
 table runs past the right margin and is clipped. Such a table is rewritten to
-give every column an equal share of the available width, which lets Typst
-break inside the cell instead.
+keep short columns at their natural width and share the remaining space
+between columns with long text.
 
 This runs on the Typst source text, because a show rule cannot rebuild a
 table: Typst 0.15 exposes no `cells` field on the table element.
@@ -18,67 +18,98 @@ import re
 UNBREAKABLE_MIN = 28
 # md2typst escapes some of these characters ("_" becomes "\\_"), so the
 # pattern must accept a backslash before any of them.
-_UNBREAKABLE = re.compile(
-    r"(?:\\?[A-Za-z0-9_./=,:;+\-]){" + str(UNBREAKABLE_MIN) + r",}"
+_RUN = "[A-Za-z0-9_./=,:;+-]"
+_UNBREAKABLE = re.compile(rf"(?:\\?{_RUN}){{{UNBREAKABLE_MIN},}}")
+# Empty boxes provide line-break opportunities without inserting an invisible
+# character into copied identifiers. Even shorter runs can overflow in a
+# narrow column, especially two identifiers separated by CJK punctuation.
+TABLE_BREAK_RULE = f"""show regex("{_RUN}{{14,}}"): token => {{
+        token.text.clusters().chunks(8).map(part => part.join()).join(box())
+      }}"""
+_RAW = re.compile(r"(`+)(.*?)\1", re.DOTALL)
+_TOKEN = re.compile(
+    _RAW.pattern + r"|#(?:figure\(\s*)?table\(\s*columns:\s*(?P<count>\d+)\s*,",
+    re.DOTALL,
 )
-_COLUMNS_N = re.compile(r"columns:\s*(\d+)\s*,")
+_STRING = re.compile(r'"(?:\\.|[^"\\])*"')
+_HIDDEN = re.compile(r'#(?:link|image|ref)\((?:"(?:\\.|[^"\\])*"|[^()"])*\)')
 
 
-def _end_of_call(text: str, start: int) -> int:
-    """Index just past the ")" closing the call that opens at `start`."""
-    bs = chr(92)
-    quote = chr(34)
-    depth = 0
-    in_str = False
+def _scan_cells(text: str, start: int) -> tuple[int, list[str]]:
+    """Read md2typst's [cells], including table.header, in row-major order.
+
+    Inside a cell, parentheses are prose. Nested content blocks (link
+    labels, for example) belong to the same cell. Escaped brackets and
+    raw code do not affect nesting.
+    """
+    cells = []
+    depth = 1
+    brackets = 0
     i = start
     while i < len(text):
         ch = text[i]
-        if in_str:
-            if ch == bs:
-                i += 2
-                continue
-            if ch == quote:
-                in_str = False
-        elif ch == quote:
-            in_str = True
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "`" and (raw := _RAW.match(text, i)):
+            i = raw.end()
+            continue
+        if ch == "#" and (hidden := _HIDDEN.match(text, i)):
+            i = hidden.end()
+            continue
+        if ch == '"' and not brackets and (quoted := _STRING.match(text, i)):
+            i = quoted.end()
+            continue
+        if ch == "[":
+            if not brackets:
+                cell_start = i + 1
+            brackets += 1
+        elif brackets:
+            if ch == "]":
+                brackets -= 1
+                if not brackets:
+                    cells.append(text[cell_start:i])
         elif ch == "(":
             depth += 1
         elif ch == ")":
             depth -= 1
             if depth == 0:
-                return i + 1
+                return i + 1, cells
         i += 1
-    return -1
+    return -1, []
 
 
-def _equalise_columns(table_src: str) -> str:
-    """Replace `columns: N` with N equal fractional shares."""
-    m = _COLUMNS_N.search(table_src)
-    if not m:
-        return table_src
-    count = int(m.group(1))
-    if count < 1:
-        return table_src
-    shares = ", ".join(["1fr"] * count)
-    return table_src[: m.start()] + "columns: (" + shares + ")," + table_src[m.end() :]
+def _shares(cells: list[str], count: int) -> str | None:
+    if not count or not cells or len(cells) % count:
+        return None
+    visible = [_HIDDEN.sub("", cell) for cell in cells]
+    if not any(_UNBREAKABLE.search(cell) for cell in visible):
+        return None  # Preserve shrink-wrapping for ordinary tables.
+    # A long prose column left on auto could consume the identifier's space.
+    # Count visible characters, including escaped underscores, in half-ems.
+    shares = ["auto"] * count
+    for index, cell in enumerate(visible):
+        plain = re.sub(r"\\(.)", r"\1", cell).strip()
+        if sum(2 if ord(c) >= 0x2E80 else 1 for c in plain) >= UNBREAKABLE_MIN:
+            shares[index % count] = "1fr"
+    return "(" + ", ".join(shares) + ("," if count == 1 else "") + ")"
 
 
 def constrain_wide_tables(body: str) -> str:
-    """Rewrite tables that contain an unbreakable run to equal column shares."""
-    start_re = re.compile(r"#table\(")
+    """Constrain generated tables without touching explicit column specs."""
     out = []
     pos = 0
-    while True:
-        m = start_re.search(body, pos)
-        if not m:
-            out.append(body[pos:])
-            break
-        out.append(body[pos : m.start()])
-        end = _end_of_call(body, m.start())
+    # Skip literal examples in inline or fenced raw blocks.
+    for m in _TOKEN.finditer(body):
+        if m.start() < pos or not m["count"]:
+            continue
+        end, cells = _scan_cells(body, m.end())
         if end < 0:
-            out.append(body[m.start() :])
             break
-        table_src = body[m.start() : end]
-        out.append(_equalise_columns(table_src) if _UNBREAKABLE.search(table_src) else table_src)
+        shares = _shares(cells, int(m["count"]))
+        if not shares:
+            continue
+        out.append(body[pos:m.start("count")] + shares + body[m.end("count"):end])
         pos = end
+    out.append(body[pos:])
     return "".join(out)

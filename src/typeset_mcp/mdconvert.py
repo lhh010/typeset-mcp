@@ -14,14 +14,17 @@ from __future__ import annotations
 
 import re
 import urllib.parse
+from dataclasses import replace
 from pathlib import Path
 
 import md2typst
-from md2typst.ast import Node, Strong, Text
+from md2typst.ast import (
+    BlockQuote, HardBreak, Image, MermaidBlock, Node, Paragraph, SoftBreak, Strong, Table, Text,
+)
 from md2typst.image_attrs import fold_image_attrs
 
 from .columns import convert_columns
-from .covers import build_cover, choose_layout
+from .covers import build_cover, choose_layout, modern_cover
 from .citations import (
     BIB_PLACEHOLDER,
     bibliography_block,
@@ -30,7 +33,7 @@ from .citations import (
     resolve_bibliography,
 )
 from .figures import bind_table_captions, convert_figure_refs, convert_figures
-from .tablewidth import constrain_wide_tables
+from .tablewidth import TABLE_BREAK_RULE, constrain_wide_tables
 from .errors import TypesetError
 from .xref import convert_references
 from .imageinfo import probe_image
@@ -88,6 +91,7 @@ _MONO_FONTS = (
 _CHAPTER_INK = "#1d3557"
 
 _THEME_COLORS = {
+    "teal": ("#096B70", "#E7F5F2"),
     "blue": ("#247bbf", "#e8f2fc"),
     "green": ("#2f6d49", "#e8f5ee"),
     "orange": ("#d9531e", "#fdf0e8"),
@@ -102,6 +106,17 @@ def _literal(node: Node) -> str:
 
 
 class _DocumentGenerator(md2typst.TypstGenerator):
+    def _scan_nodes(self, nodes: object, needed: set[str]) -> None:
+        # md2typst's package scan follows children and items. Table cells
+        # live under header and rows, so table-only math otherwise lacks mi.
+        super()._scan_nodes(nodes, needed)
+        if isinstance(nodes, tuple):
+            for node in nodes:
+                if isinstance(node, Table):
+                    self._scan_nodes(node.header, needed)
+                    for row in node.rows:
+                        self._scan_nodes(row, needed)
+
     def _visit_children_inline(self, children: tuple[Node, ...]) -> str:
         # Typst reads /* and */ as comments, including at a markup boundary.
         # Delegate ordinary spans to md2typst to preserve its word-boundary rules.
@@ -126,9 +141,57 @@ class _DocumentGenerator(md2typst.TypstGenerator):
         return "".join(parts)
 
 
-def convert_markdown_body(markdown: str) -> str:
+_ALERTS = {
+    "NOTE": ("说明", "Note", "#245A93"),
+    "TIP": ("提示", "Tip", "#096B59"),
+    "IMPORTANT": ("重要", "Important", "#6943A2"),
+    "WARNING": ("警告", "Warning", "#91480D"),
+    "CAUTION": ("注意", "Caution", "#A82D43"),
+}
+
+
+class _ModernGenerator(_DocumentGenerator):
+    """Style semantic nodes before rendering, leaving literal examples intact."""
+
+    def __init__(self, lang: str):
+        super().__init__()
+        self.lang = lang
+
+    def visit_Paragraph(self, node: Paragraph) -> str:
+        content = super().visit_Paragraph(node)
+        if len(node.children) == 1 and isinstance(node.children[0], Image):
+            return f"#align(center)[{content}]"
+        return content
+
+    def visit_MermaidBlock(self, node: MermaidBlock) -> str:
+        return f"#align(center)[{super().visit_MermaidBlock(node)}]"
+
+    def visit_BlockQuote(self, node: BlockQuote) -> str:
+        first = node.children[0] if node.children else None
+        if not isinstance(first, Paragraph) or not first.children:
+            return super().visit_BlockQuote(node)
+        match = re.fullmatch(r"\[!([A-Z]+)\](?:[ \t]+(.*))?", _literal(first.children[0]))
+        if not match or match[1] not in _ALERTS:
+            return super().visit_BlockQuote(node)
+        zh, en, ink = _ALERTS[match[1]]
+        rest = first.children[1:]
+        if match[2]:
+            rest = (Text(content=match[2]), *rest)
+        elif rest and isinstance(rest[0], (SoftBreak, HardBreak)):
+            rest = rest[1:]
+        blocks = node.children[1:]
+        if rest:
+            blocks = (replace(first, children=rest), *blocks)
+        if not blocks:
+            return super().visit_BlockQuote(node)
+        content = "\n\n".join(self.visit(child) for child in blocks)
+        return f'#ts-alert(rgb("{ink}"), [{zh if self.lang == "zh" else en}])[\n{content}\n]'
+
+
+def convert_markdown_body(markdown: str, *, modern: bool = False, lang: str = "zh") -> str:
     document = md2typst.get_parser().parse(markdown)
-    return _DocumentGenerator().generate(fold_image_attrs(document))
+    generator = _ModernGenerator(lang) if modern else _DocumentGenerator()
+    return generator.generate(fold_image_attrs(document))
 
 def build_preamble(
     lang: str,
@@ -148,14 +211,42 @@ def build_preamble(
     change; style="modern" layers the redesigned hierarchy on top.
     """
     base = _build_theme_preamble(
-        lang, numbering, theme, heading_numbering, accent, footer, title, author
+        lang, numbering, theme, heading_numbering, accent,
+        footer if style != "modern" else "", title, author
     )
     if style != "modern":
         return base
     heading_rule = (
         '"1.1"' if heading_numbering and theme != "beamer" else "none"
     )
-    return base + _modern_style_block(theme, accent, font_family, heading_rule) + "\n"
+    label = footer or (title if theme in ("beamer", "report") else "")
+    return (base + _modern_style_block(theme, accent, font_family, heading_rule)
+            + "\n" + _modern_footer(label, numbering, theme == "beamer"))
+
+
+def _modern_footer(label: str, numbering: bool, slide: bool) -> str:
+    if not numbering and not label:
+        return ""
+    folio = "#counter(page).display(\"1 / 1\", both: true)" if numbering else ""
+    progress = """
+      place(top + left, dy: -8pt, rect(width: 100%, height: 1.6pt, fill: ts-rule))
+      place(top + left, dy: -8pt, rect(width: 100% * counter(page).get().first() / counter(page).final().first(),
+                            height: 1.6pt, fill: ts-accent))
+    """ if slide and numbering else ""
+    # Keep very long titles on a single line without shrinking the page count.
+    return f"""#set page(footer: context {{
+  set text(size: {10 if slide else 8.5}pt, fill: ts-muted)
+  let label = "{_escape(label)}"
+  layout(s => {{
+    {progress}
+    let short = label
+    if measure(short).width > s.width * 0.8 {{
+      short = short.clusters().slice(0, calc.min(30, short.clusters().len())).join() + "…"
+    }}
+    grid(columns: (1fr, auto), short, text(weight: 700, fill: ts-accent)[{folio}])
+  }})
+}})
+"""
 
 
 def _build_theme_preamble(
@@ -252,91 +343,97 @@ def _modern_style_block(theme: str, accent: str, font_family: str, heading_rule:
     primary, bg = _THEME_COLORS.get(accent, _THEME_COLORS["blue"])
     # Slides have far more room, so every step is scaled up.
     slide = theme == "beamer"
-    chapter = 30 if slide else 22
-    section = 24 if slide else 15
+    chapter = 30 if slide else (16 if theme == "homework" else 22)
+    section = 29 if slide else (13 if theme == "homework" else 15)
     sub = 19 if slide else 11.5
-    code = 13 if slide else 9
-    # Spacing after a heading is governed by par spacing in Typst, not by
-    # block(below:), so append an explicit gap per level instead. Slides are
-    # omitted: their headings trigger page breaks, which cannot live in a block.
+    code = 15 if slide else 9
+    list_gap = "1.05em" if slide else "0.4em"
+    # Keep the slide break rules from the base style intact.
     heading_gap = (
-        ""
+        """#set text(size: 20pt)
+#show heading: set block(below: 27pt)
+#set list(spacing: 1.35em)
+#set enum(spacing: 1.35em)"""
         if slide
-        else """#show heading: it => {
-  block(above: 1.6em, below: 0pt)[#it]
-}
-#show heading.where(level: 1): it => {
-  block(above: 2.4em, below: 0pt)[#it]
-  v(0.9em)
-}
-#show heading.where(level: 2): it => {
-  block(above: 1.9em, below: 0pt)[#it]
-  v(1.0em)
-}
-#show heading.where(level: 3): it => {
-  block(above: 1.3em, below: 0pt)[#it]
-  v(0.75em)
-}"""
+        else """#show heading: set block(sticky: true, above: 13pt, below: 6pt)
+#show heading.where(level: 1): set block(above: 22pt, below: 11pt)
+#show heading.where(level: 2): set block(above: 17pt, below: 8pt)"""
     )
     return f"""// ---- typeset-mcp style: modern ({font_family}, accent: {accent}) ----
-#set text(font: {body_font})
-#set par(justify: true, leading: 0.85em, spacing: 0.7em)
+#let ts-ink = rgb("#162C43")
+#let ts-muted = rgb("#506478")
+#let ts-rule = rgb("#C9D6DF")
+#let ts-accent = rgb("{primary}").darken({15 if accent in ("blue", "orange") else 0}%)
+#let ts-tint = rgb("{bg}")
+#set text(font: {body_font}, fill: rgb("#203144"))
+#set par(justify: {"false" if slide else "true"}, leading: 0.78em, spacing: 0.68em)
 #set heading(numbering: {heading_rule})
 {heading_gap}
 #show heading.where(level: 1): set text(size: {chapter}pt, weight: 700, fill: rgb("{_CHAPTER_INK}"))
-#show heading.where(level: 2): set text(size: {section}pt, weight: 700, fill: rgb("#111111"))
-#show heading.where(level: 3): set text(size: {sub}pt, weight: 700, fill: rgb("{primary}"))
-#show heading.where(level: 4): set text(size: 10.5pt, weight: 700, fill: rgb("#111111"))
+#show heading.where(level: 2): set text(size: {section}pt, weight: 700, fill: {"ts-ink" if slide else "ts-accent"})
+#show heading.where(level: 3): set text(size: {sub}pt, weight: 700, fill: {"ts-accent" if slide else "ts-ink"})
+#show heading.where(level: 4): set text(size: {16 if slide else 10.5}pt, weight: 700, fill: ts-muted)
+#show outline.entry: it => {{
+  v(if it.level == 1 {{ 17pt }} else {{ 9pt }}, weak: true)
+  it
+}}
+#show outline.entry.where(level: 1): set text(size: 12pt, weight: 700, fill: ts-ink)
+#show outline.entry.where(level: 2): set text(fill: ts-muted)
+#set outline.entry(fill: repeat[ #box(width: 3pt, height: 0.45pt, fill: ts-rule) #h(2pt)])
+#let ts-alert(ink, label, body) = block(
+  width: 100%, fill: ink.lighten(94%), stroke: (left: 2pt + ink),
+  inset: (x: 1em, y: 0.85em), above: 0.9em, below: 0.9em,
+)[
+  #block(sticky: true, below: 0.5em)[#text(weight: 700, fill: ink, label)]
+  #body
+]
+#show quote.where(block: true): it => block(
+  width: 100%, inset: (x: 1em, y: 0.65em), stroke: (left: 2pt + ts-accent),
+  fill: ts-tint.lighten(42%), it.body)
 // Three-line table with a tinted header row. Styling must be given to table()
 // as position functions: "show table.header: set table.cell(...)" has no effect
 // in Typst 0.15 because the header is a wrapper, not the cells themselves.
 #set table(
-  inset: (x: 10pt, y: 7pt),
-  fill: (x, y) => if y == 0 {{ rgb("{bg}") }},
-  stroke: (x, y) => if y == 0 {{ (top: 1.1pt + black, bottom: 0.5pt + black) }},
+  inset: (x: 9pt, y: 6.5pt),
+  fill: (x, y) => if y == 0 {{ ts-tint }} else if calc.even(y) {{ rgb("#F6F8FA") }},
+  stroke: (x, y) => if y == 0 {{ (top: 1pt + ts-accent, bottom: 0.55pt + ts-rule) }},
 )
-#show table: set text(size: 10pt)
-#show table.header: set text(weight: 700)
+#show table: set text(size: {17 if slide else 10}pt)
+#show table: set par(justify: false, leading: 0.58em)
+#show table.header: set text(weight: 700, fill: ts-ink)
 // Gap after a table is governed by par spacing, so add it explicitly.
-// A table is measured against the available width. When it fits, it is
-// shrink-wrapped and the closing rule is drawn to match. The too-wide branch
-// is a safety net: cells without break opportunities (long identifiers with
-// no spaces) can exceed the text area, and constraining the block keeps the
-// table anchored to the margins.
+// Without a finite width, measure() gives fractional columns zero space.
+// Use a breakable block so long tables can continue on the next page.
 #show table: it => {{
   v(0.9em)
   context {{
     // `layout` hands the available width to a callback as a dictionary.
     layout(avail => {{
-      let natural = measure(it).width
-      if natural <= avail.width {{
-        // Fits: shrink-wrap it and draw the closing rule to match.
-        box(width: natural, it)
-        v(-0.55em)
-        line(length: natural, stroke: 1.1pt)
-      }} else {{
-        // Too wide. The column widths were already constrained on the source
-        // text (see tablewidth.py): a show rule cannot rebuild a table,
-        // because Typst exposes no `cells` field. Keep the table anchored.
-        block(width: avail.width, it)
-        v(-0.55em)
-        line(length: avail.width, stroke: 1.1pt)
-      }}
+      {TABLE_BREAK_RULE}
+      let width = calc.min(measure(it, width: avail.width).width + 0.1pt, avail.width)
+      {"set align(center)" if slide else ""}
+      block(width: width, {"align(left, it)" if slide else "it"})
+      v(-0.55em)
+      line(length: width, stroke: 0.7pt + ts-accent)
     }})
   }}
   v(1.1em)
 }}
-#show figure.caption: set text(size: 9pt, fill: luma(100))
+#show figure.caption: set text(size: {13 if slide else 9}pt, fill: ts-muted)
 #show figure.caption: set align(left)
 #show figure: set block(above: 1em, below: 1.2em)
-#show raw.where(block: true): set block(fill: rgb("{bg}"), inset: 9pt, radius: 4pt, width: 100%)
+#show raw.where(block: true): set block(fill: rgb("#F2F5F8"), inset: 10pt, radius: 3pt, width: 100%)
 #show raw.where(block: true): set text(font: {mono_font}, size: {code}pt)
-#show raw.where(block: false): set text(font: {mono_font})
-#show link: set text(fill: rgb("{primary}"))
-#set list(indent: 1.4em, body-indent: 0.5em)
+// Move short listings together. Long listings still flow across pages.
+#show raw.where(block: true): it => {{
+  if it.text.split("\\n").len() <= 12 {{ block(breakable: false, it) }} else {{ it }}
+}}
+#show raw.where(block: false): set text(font: {mono_font}, fill: ts-accent)
+#show link: set text(fill: ts-accent)
+#set list(indent: 0.35em, body-indent: 0.6em, marker: text(fill: ts-accent)[•])
 #set enum(indent: 1.4em, body-indent: 0.5em)
-#show list: set block(above: 0.4em, below: 0.4em)
-#show enum: set block(above: 0.4em, below: 0.4em)"""
+#show list: set block(above: {list_gap}, below: {list_gap})
+#show enum: set block(above: {list_gap}, below: {list_gap})"""
 
 
 def _escape(value: str) -> str:
@@ -747,7 +844,7 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     if has_citations(markdown):
         markdown, bib_path = resolve_bibliography(markdown, Path(base_dir) if base_dir else Path("."))
     try:
-        body = convert_markdown_body(markdown)
+        body = convert_markdown_body(markdown, modern=style == "modern", lang=lang)
     except Exception as error:  # parser internals raise assorted types
         raise TypesetError("CONVERT_FAILED", f"markdown conversion failed: {error}") from error
     # md2typst renders its own title block from frontmatter title keys; the
@@ -809,43 +906,34 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
             body = f"= {title}\n\n" + body
         return front + "\n" + body
 
-    if theme == "report":
-        cover = ""
+    if theme in ("report", "beamer"):
         if resolved:
             body = _strip_leading_heading(body, resolved)
-            body = _promote_headings(body)
-            subtitle = str(settings["subtitle"]) if settings.get("subtitle") else None
-            author = settings.get("author") if settings.get("author") else ""
-            date = str(settings["date"]) if settings.get("date") else ""
-            outline_title = "目录" if lang == "zh" else "Contents"
-            # Covers come from covers.py, which picks a layout from the
-            # metadata (or the `cover` key). The minimal layout is a heading
-            # rather than its own page, so it takes no outline and no break.
-            layout = choose_layout(settings)
-            cover = build_cover(settings, resolved)
-            if layout != "minimal":
-                cover += f"\n#outline(title: [{outline_title}], depth: 2)\n#pagebreak()\n"
-            else:
-                cover += "\n"
-        return front + "\n" + cover + "\n" + body
-    if theme == "beamer":
-        cover = ""
-        if resolved:
-            body = _strip_leading_heading(body, resolved)
-            subtitle = str(settings["subtitle"]) if settings.get("subtitle") else None
-            author = settings.get("author") if settings.get("author") else ""
-            date = str(settings["date"]) if settings.get("date") else ""
-            cover = _cover_block(
-                resolved,
-                subtitle,
-                author,
-                date,
-                sizes=(32, 18, 14),
-                author_notes=settings.get("authorNotes"),
-            )
+            if theme == "report":
+                body = _promote_headings(body)
+        cover = front_pages(settings, theme, resolved)
         return front + "\n" + cover + "\n" + body
     body = _promote_headings(body)
     heading = HEADING_LINE_RE.search(body)
     if isinstance(title, str) and title and not heading:
         body = f"= {title}\n\n" + body
     return front + "\n" + body
+
+
+def front_pages(settings: dict, theme: str, title: str | None) -> str:
+    """Shared cover and optional report contents for documents and books."""
+    if not title:
+        return ""
+    if theme == "report":
+        cover = build_cover(settings, title)
+        if choose_layout(settings) != "minimal" and settings.get("outline", True):
+            label = "目录" if settings.get("lang", "zh") == "zh" else "Contents"
+            cover += f"\n#outline(title: [{label}], depth: 2)\n#pagebreak()\n"
+        return cover
+    if theme == "beamer":
+        if settings.get("style") == "modern":
+            return modern_cover(settings, title, slide=True)
+        return _cover_block(title, settings.get("subtitle"), settings.get("author"),
+                            settings.get("date"), sizes=(32, 18, 14),
+                            author_notes=settings.get("authorNotes"))
+    return ""

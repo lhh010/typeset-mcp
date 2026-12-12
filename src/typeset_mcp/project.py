@@ -11,6 +11,7 @@ from .imageresize import batch_optimize
 from .mdconvert import (
     build_preamble,
     convert_markdown_body,
+    front_pages,
     _escape,
     _decode_image_paths,
     _escape_tildes,
@@ -22,6 +23,7 @@ from .columns import convert_columns
 from .xref import convert_references
 from .mdlint import _split_frontmatter
 from .publish import _fingerprint
+from .tablewidth import constrain_wide_tables
 
 
 def _strip_chapter(text: str):
@@ -60,6 +62,7 @@ def typeset_project(manifest_path: Path):
     theme = config.get("theme") or config.get("projectTheme") or "report"
     lang = config.get("lang", "zh")
     accent = config.get("accent", "blue")
+    modern = config.get("style") == "modern"
     numbering = config.get("numbering", True)
     heading_numbering = config.get("headingNumbering", True)
     footer = config.get("footer", "")
@@ -77,13 +80,15 @@ def typeset_project(manifest_path: Path):
         text = chapter_path.read_text(encoding="utf-8")
         body, _fm = _strip_chapter(text)
         # full conversion pipeline (same as markdown_to_typst)
-        typst_body = convert_markdown_body(body)
+        typst_body = convert_markdown_body(body, modern=modern, lang=lang)
         typst_body = _decode_image_paths(typst_body, base_dir)
         typst_body = _fix_big_delimiters(typst_body)
         typst_body = _escape_tildes(typst_body)
         typst_body = _constrain_images(typst_body, base_dir, theme)
         typst_body = convert_columns(typst_body, theme)
         typst_body = convert_references(typst_body)
+        if modern:
+            typst_body = constrain_wide_tables(typst_body)
         # escape bare $ that would enter Typst math mode
         typst_body = re.sub(r"(?<!\\)\$(?!\$)", r"\\$", typst_body)
         chapter_title = _fm.get("title") if isinstance(_fm.get("title"), str) else ""
@@ -94,7 +99,11 @@ def typeset_project(manifest_path: Path):
     combined = "\n\n#pagebreak()\n\n".join(parts)
     optimize_manifest = batch_optimize(base_dir, theme)
 
-    preamble = build_preamble(lang, numbering, theme, heading_numbering, accent, footer)
+    preamble = build_preamble(
+        lang, numbering, theme, heading_numbering, accent, footer,
+        title=str(title) if modern else "", author=str(author),
+        font_family=config.get("fontFamily", "sans"), style="modern" if modern else "classic",
+    )
     # inject stylesheet from manifest (same as document flow)
     stylesheet_settings = {"stylesheet": config.get("stylesheet")} if config.get("stylesheet") else {}
     preamble += _inline_stylesheets(stylesheet_settings, base_dir)
@@ -106,7 +115,9 @@ def typeset_project(manifest_path: Path):
     doc_block = ("#set document(" + ", ".join(doc_parts) + ")\n") if doc_parts else ""
 
     cover = ""
-    if theme in ("report", "beamer") and title:
+    if modern:
+        cover = front_pages(config, theme, title)
+    elif theme in ("report", "beamer") and title:
         cover_lines = ["#align(center + horizon)["]
         cover_lines.append("  #text(size: 26pt, weight: 700)[" + _escape(str(title)) + "]")
         if subtitle:
@@ -117,7 +128,7 @@ def typeset_project(manifest_path: Path):
             cover_lines.append("  #v(1.6em)")
             cover_lines.append("  #text(size: 12pt, fill: luma(100))[" + meta + "]")
         cover_lines += ["]", "#pagebreak()"]
-        if theme == "report":
+        if theme == "report" and config.get("outline", True):
             outline_title = "\u76ee\u5f55" if lang == "zh" else "Contents"
             cover_lines += ["#outline(title: [" + outline_title + "], depth: 2)", "#pagebreak()"]
         cover = "\n".join(cover_lines)
