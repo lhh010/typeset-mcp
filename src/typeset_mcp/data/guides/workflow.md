@@ -11,6 +11,11 @@ file for revisions and repeat the review after saving.
 typeset-mcp turns one Markdown file into a print-quality PDF. The draft
 and the published file stay separate until you publish deliberately.
 
+Check `server.stale` in tool receipts after an update. If true, restart
+the typeset-mcp process and repeat the call before judging the new code.
+Use `list_guides` to verify that `server.stale` is false. A null value
+means the server could not complete the check.
+
 1. **Author** the Markdown next to its assets; images are referenced by
    path relative to the document. Optional YAML frontmatter keys:
    `title`, `lang` (default `zh`), `theme` (built-in: `minimal`),
@@ -28,7 +33,10 @@ and the published file stay separate until you publish deliberately.
 5. `render_pages` — renders pages to PNG (first three come back inline)
    for a visual check before publishing; render only the pages that
    changed. Dense pages and diagrams deserve dpi 200: small text at the
-   default 110dpi can mislead a visual review.
+   default 110dpi can mislead a visual review. For a complete review,
+   pass a nonempty `unrenderedPages` back as `pages` until none remain.
+   Each batch holds at most 24 pages. PDF batches reserve the last slot
+   for the final requested page.
 6. `publish_document` — copies the draft to its final file. Parameters:
    `path` (the draft `.build.pdf`), `output` (the final file),
    `replace` (overwrite a differing target), `expected_fingerprint`

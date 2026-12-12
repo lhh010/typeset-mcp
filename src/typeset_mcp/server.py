@@ -10,6 +10,7 @@ from mcp.server.mcpserver import Image
 from mcp.types import ToolAnnotations
 
 from . import __version__
+from ._version import server_status
 from .audit import audit_pdf, inspect_pdf
 from .engine import typeset_markdown
 from .errors import TypesetError
@@ -45,18 +46,22 @@ mcp = MCPServer(
 )
 
 
+def _receipt(payload: dict) -> str:
+    return json_text({"server": server_status(), **payload})
+
+
 def _tool(function):
     @wraps(function)
     def wrapped(*args, **kwargs):
         try:
-            return json_text({"ok": True, **function(*args, **kwargs)})
+            return _receipt({"ok": True, **function(*args, **kwargs)})
         except TypesetError as error:
             payload = {"ok": False, "error": {"code": error.code, "message": error.message}}
             if error.details:
                 payload["error"]["details"] = error.details
-            return json_text(payload)
+            return _receipt(payload)
         except Exception as error:  # surface details instead of a silent MCP failure
-            return json_text(
+            return _receipt(
                 {
                     "ok": False,
                     "error": {
@@ -142,7 +147,9 @@ def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> l
     preview batch under <filename>.pages. Page numbers start at one.
 
     Returns the first three page images inline plus a JSON receipt listing
-    every rendered file (page, file, width, height). Files land in
+    every rendered file (page, file, width, height). At most 24 pages
+    are rendered per call. Pass unrenderedPages as pages to continue
+    when nonempty. PDF batches include the last requested page. Files land in
     <stem>.pages/page-N.png next to the PDF. Render the changed pages after
     edits and inspect them before publishing; keep dpi between 24 and 400.
     """
@@ -152,7 +159,7 @@ def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> l
         receipt = renderer(source, pages, dpi)
     except TypesetError as error:
         return [
-            json_text(
+            _receipt(
                 {
                     "ok": False,
                     "pages": [],
@@ -161,7 +168,7 @@ def render_pages(path: str, pages: list[int] | None = None, dpi: int = 110) -> l
             )
         ]
     inline = [Image(path=entry["file"]) for entry in receipt["pages"][:3]]
-    return [json_text({"ok": True, **receipt}), *inline]
+    return [_receipt({"ok": True, **receipt}), *inline]
 
 
 @mcp.tool(title="Create a project from a template", annotations=WRITES, structured_output=False)

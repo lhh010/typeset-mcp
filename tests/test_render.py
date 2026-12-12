@@ -48,6 +48,23 @@ class RenderPagesTest(unittest.TestCase):
         receipt = render_pages(Path(self.receipt["output"]), pages=[])
         self.assertEqual(len(receipt["pages"]), receipt["totalPages"])
 
+    def test_continuation_includes_displaced_page_only(self):
+        from pypdf import PdfWriter
+
+        with scratch() as root:
+            pdf = root / "long.pdf"
+            writer = PdfWriter()
+            for _ in range(25):
+                writer.add_blank_page(width=72, height=72)
+            writer.write(pdf)
+            first = render_pages(pdf, dpi=24)
+            self.assertEqual([p["page"] for p in first["pages"]], [*range(1, 24), 25])
+            self.assertEqual(first["omitted"], 1)
+            self.assertEqual(first["unrenderedPages"], [24])
+            rest = render_pages(pdf, pages=first["unrenderedPages"], dpi=24)
+            self.assertEqual([p["page"] for p in rest["pages"]], [24])
+            self.assertEqual(rest["unrenderedPages"], [])
+
     def test_renders_selected_pages(self):
         receipt = render_pages(Path(self.receipt["output"]), pages=[1])
         self.assertEqual(len(receipt["pages"]), 1)

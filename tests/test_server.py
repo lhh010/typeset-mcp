@@ -1,4 +1,5 @@
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -49,6 +50,59 @@ def _server(root: Path) -> StdioServerParameters:
 
 
 class ServerRoundTripTest(unittest.IsolatedAsyncioTestCase):
+    async def test_server_detects_changes_until_restart(self):
+        with scratch() as root:
+            package = root / "src" / "typeset_mcp"
+            shutil.copytree(REPO / "src" / "typeset_mcp", package,
+                            ignore=shutil.ignore_patterns("__pycache__"))
+            project = root / "pyproject.toml"
+            project.write_text('[project]\nversion = "9.1.0"\n', encoding="utf-8")
+            params = _server(root)
+            params.cwd = str(package.parent)
+            async with stdio_client(params) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    initial = json.loads(_text(await session.call_tool("list_guides", {})))["server"]
+                    self.assertEqual(initial["loadedVersion"], "9.1.0")
+                    self.assertIs(initial["stale"], False)
+                    self.assertNotIn("warning", initial)
+
+                    module = package / "tablewidth.py"
+                    original = module.read_bytes()
+                    module.write_bytes(original + b"\n# edited\n")
+                    error = json.loads(_text(await session.call_tool(
+                        "render_pages", {"path": str(root / "missing.pdf")}
+                    )))
+                    self.assertEqual(error["error"]["code"], "FILE_NOT_FOUND")
+                    status = error["server"]
+                    self.assertIs(status["stale"], True)
+                    self.assertIn("服务器运行的是旧代码，请重启", status["warning"])
+                    self.assertEqual(status["loadedVersion"], status["diskVersion"])
+                    self.assertEqual(status["loadedCode"], initial["loadedCode"])
+                    self.assertNotEqual(status["loadedCode"], status["diskCode"])
+
+                    module.write_bytes(original)
+                    project.write_text("[project]\nversion = ", encoding="utf-8")
+                    incomplete = json.loads(_text(await session.call_tool("list_guides", {})))
+                    self.assertTrue(incomplete["ok"])
+                    self.assertIsNone(incomplete["server"]["stale"])
+                    self.assertIn("warning", incomplete["server"])
+
+                    project.write_text('[project]\nversion = "9.2.0"\n', encoding="utf-8")
+                    status = json.loads(_text(await session.call_tool("list_guides", {})))["server"]
+                    self.assertEqual(status["loadedCode"], status["diskCode"])
+                    self.assertEqual(status["loadedVersion"], "9.1.0")
+                    self.assertEqual(status["diskVersion"], "9.2.0")
+                    self.assertIs(status["stale"], True)
+
+            async with stdio_client(params) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    status = json.loads(_text(await session.call_tool("list_guides", {})))["server"]
+                    self.assertEqual(status["loadedVersion"], "9.2.0")
+                    self.assertIs(status["stale"], False)
+                    self.assertNotIn("warning", status)
+
     async def test_tools_over_stdio(self):
         with scratch() as root:
             markdown = root / "doc.md"
@@ -122,6 +176,7 @@ class ServerRoundTripTest(unittest.IsolatedAsyncioTestCase):
                         )
                     )
                     self.assertTrue(render_payload["ok"], render_payload)
+                    self.assertEqual(render_payload["server"], payload["server"])
                     self.assertEqual(len(render_payload["pages"]), 1)
                     self.assertTrue(
                         Path(render_payload["pages"][0]["file"]).is_file()

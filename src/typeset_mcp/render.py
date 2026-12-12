@@ -41,11 +41,13 @@ def render_pages(
                 "INVALID_PAGE",
                 f"page numbers {invalid} are outside 1..{total}",
             )
-    rendered = requested[:MAX_PAGES]
-    # always include the last page for visual review completeness
-    if len(requested) > MAX_PAGES and requested[-1] not in rendered:
-        rendered = rendered[:-1] + [requested[-1]]
-    omitted = len(requested) - len(rendered)
+    # Reserve the last slot for the final requested page, including for
+    # sparse selections. The displaced page must be in the next batch.
+    rendered = requested
+    unrendered = []
+    if len(requested) > MAX_PAGES:
+        rendered = requested[:MAX_PAGES - 1] + requested[-1:]
+        unrendered = requested[MAX_PAGES - 1:-1]
     output_dir = path.parent / (path.stem + ".pages")
     output_dir.mkdir(exist_ok=True)
     entries: list[dict] = []
@@ -68,13 +70,12 @@ def render_pages(
             }
         )
     document.close()
-    unrendered = requested[MAX_PAGES:]
     return {
         "pdf": str(path),
         "totalPages": total,
         "dpi": dpi,
         "pages": entries,
         "requested": len(requested),
-        "omitted": omitted,
+        "omitted": len(unrendered),
         "unrenderedPages": unrendered,
     }
