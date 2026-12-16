@@ -295,7 +295,7 @@ def plan_document(doc, base: Path, theme: str, mode: str, long_images="fit"):
     pending = []
     in_columns = False
 
-    def flush(caption=None):
+    def flush(caption=None, label=None):
         if not pending:
             return
         rows = list(_rows(pending, width, height, mode))
@@ -313,6 +313,11 @@ def plan_document(doc, base: Path, theme: str, mode: str, long_images="fit"):
             fitted = _fit_rows([pending], TEXT_WIDTH_PT, budget * .65)
         else:
             fitted = _fit_rows(rows, width, budget)
+        if label is not None:
+            # The label belongs to the whole run, so it rides on its first
+            # image. Set it on the fitted rows: _rows and _fit_rows return new
+            # pictures, so a label on `pending` would be dropped here.
+            fitted[0][0] = replace(fitted[0][0], label=label)
         # Keep caption children in the tree for md2typst's math/import scan.
         children_in_row = tuple(p.node for p in pending)
         if caption is not None:
@@ -329,11 +334,27 @@ def plan_document(doc, base: Path, theme: str, mode: str, long_images="fit"):
                 in_columns = True
             elif marker == ":::":
                 in_columns = False
+        # "![common caption](last.png){#fig-x}" closes a run of anonymous images:
+        # the label survives parsing as a trailing Text node, which would
+        # otherwise make this paragraph look like mixed content and cut the
+        # run short, leaving the caption on the last image alone.
+        parts = node.children if isinstance(node, Paragraph) else ()
+        closing = None
+        if (not in_columns and len(parts) > 1 and isinstance(parts[-2], Image)
+                and isinstance(parts[-1], Text)):
+            found = _LABEL.fullmatch(parts[-1].content)
+            if found:
+                closing = found.group(1)
+                node = replace(node, children=parts[:-1])
         pictures = [] if in_columns else _pictures(node, base, split_area=split_area)
         if pictures and pictures[0].strips:
             flush()
             children.append(node)
             plans[id(node)] = [pictures]
+        elif pictures and closing is not None and pending:
+            # The labelled image joins the run and names the whole figure.
+            pending.extend(pictures)
+            flush(label=closing)
         elif pictures:
             pending.extend(pictures)
         elif (theme == "academic" and len(pending) == 1 and pending[0].aspect >= 1.8
@@ -430,7 +451,8 @@ def render_gallery(rows, generator, theme):
             width = f"{math.floor(p.width * 100000) / 100000:.5f}pt"
             tracks.append(width)
             image = generator.visit_Image(replace(p.node, width=width))
-            if grouped and p.node.alt:
+            # Under a shared label the closing alt text is the figure caption.
+            if grouped and p.node.alt and first.label is None:
                 caption = generator.visit_Text(Text(content=p.node.alt))
                 image += f"\n#v(4pt)\n#text(size: {size}pt)[({index}) {caption}]"
             cells.append(f"[{image}]")
@@ -439,4 +461,14 @@ def render_gallery(rows, generator, theme):
         blocks.append(grid if panel else "#block(breakable: false, width: 100%)[#align(center)[" + grid + "]]")
     if panel:
         return _render_panel(rows, blocks, generator, theme)
+    # A run closed by "![common caption](last.png){#fig-x}" is one figure. The
+    # grids go inside its content block, where calls keep their "#", so the
+    # last image's alt text is the shared caption and not a note on that image.
+    if first.label is not None:
+        last = [p for row in rows for p in row][-1]
+        lang = getattr(generator, "lang", "zh") or "zh"
+        noun = "Figure" if lang == "en" else "图"
+        content = "\n\n".join(blocks)
+        return (f"#figure([{content}], caption: [{generator.visit_Text(Text(content=last.node.alt))}], "
+                f"supplement: [{noun}]) <{first.label}>")
     return "\n\n".join(blocks)
