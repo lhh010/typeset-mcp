@@ -273,6 +273,10 @@ def _variant(theme, style):
 #show heading.where(level: 2): set text(size: 11pt, fill: black)
 #show heading.where(level: 3): set text(size: 10pt, fill: black)
 #show heading: set block(above: 10pt, below: 5pt)
+// A column is narrow, and a section title split inside a word ("Opti-" on
+// one line and "mization" on the next) is hard to scan. Headings break at
+// spaces only; a hyphen the word already contains may still break.
+#show heading: set text(hyphenate: false)
 #show table: set text(size: 8.5pt)
 #set table(inset: (x: 3pt, y: 4pt))
 #show raw.where(block: true): set text(size: 8pt)
