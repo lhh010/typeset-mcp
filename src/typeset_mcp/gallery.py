@@ -351,8 +351,10 @@ def plan_document(doc, base: Path, theme: str, mode: str, long_images="fit"):
             flush()
             children.append(node)
             plans[id(node)] = [pictures]
-        elif pictures and closing is not None and pending:
-            # The labelled image joins the run and names the whole figure.
+        elif pictures and closing is not None:
+            # The labelled image closes a run and names the whole figure,
+            # whether other images precede it or it stands alone. Without
+            # this the label would be dropped and {{@label}} would dangle.
             pending.extend(pictures)
             flush(label=closing)
         elif pictures:
