@@ -690,17 +690,30 @@ def _escape_tildes(body: str) -> str:
 
 
 def relocate_image_paths(source: str, prefix: str) -> str:
-    """Rewrite #image() paths for a .typ file moved into a build directory."""
+    """Rewrite image paths for a .typ file moved into a build directory.
+
+    Inside a code argument the call loses its "#", as in a figure call, so
+    both forms are matched. Raw text quoting the syntax is left alone.
+    """
     if not prefix:
         return source
 
-    def replace(match) -> str:
-        path = match.group(1)
-        if re.match(r"^(https?://|data:|/)", path, re.IGNORECASE):
-            return match.group(0)
-        return f'#image("{prefix}/{path}"'
+    # A call starts after "#", an opening bracket or whitespace, so an
+    # "image(" inside an identifier such as "someimage(" is left alone.
+    call = re.compile(r'(?<![\w.])(#?image\(\s*")([^"]+)(")')
+    remote = re.compile(r"^(https?://|data:|/)", re.IGNORECASE)
 
-    return re.sub(r'#image\("([^"]+)"', replace, source)
+    def relocate(segment: str) -> str:
+        return call.sub(
+            lambda m: m.group(0)
+            if remote.match(m.group(2))
+            else m.group(1) + prefix + "/" + m.group(2) + m.group(3),
+            segment,
+        )
+
+    # Odd segments are raw text between backticks; leave them untouched.
+    parts = source.split("`")
+    return "`".join(part if i % 2 else relocate(part) for i, part in enumerate(parts))
 
 
 def _constrain_images(body: str, base_dir: Path, theme: str = "minimal") -> str:

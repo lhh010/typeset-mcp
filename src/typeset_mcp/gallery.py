@@ -16,6 +16,9 @@ from .layout import PAGE_HEIGHT_PT, TEXT_WIDTH_PT, image_area
 from .longimages import StripPlan, materialize, plan_strips
 
 GAP = 12
+# A trailing "![alt](a.png){#fig-x}" label, as it survives parsing: the same
+# key rule the auto/pairs path uses, so both paths agree on what a label is.
+_LABEL = re.compile(r"\s*\{#(" + KEY + r")\}\s*")
 DEFAULT_LAYOUT = "adaptive"
 MIN_FIT = .85
 
@@ -29,6 +32,9 @@ class Picture:
     strips: StripPlan | None = None
     # None for ordinary screenshots, "" for an unlabelled panel.
     panel: str | None = None
+    # Cross-reference label from "![alt](a.png){#fig-x}", set when the label
+    # is peeled off a split figure so it can be emitted with the figure.
+    label: str | None = None
 
     @property
     def aspect(self):
@@ -247,7 +253,21 @@ def _single_sections(doc, base, width, height, slide, split_area, adaptive=False
                 flush()
                 in_columns = first.content.strip().startswith("::: columns")
             elif not in_columns:
-                pictures = _pictures(node, base, raster_only=True, split_area=split_area)
+                # "![alt](a.png){#fig-x}" keeps its label as a trailing Text node:
+                # md2typst folds only pure dimensions, and the label is claimed
+                # later on the Typst text. Without this a labelled figure looks
+                # like mixed content and loses adaptive sizing and splitting.
+                # The auto/pairs path below already peels the label the same way.
+                parts = node.children
+                label = None
+                labelled = False
+                if len(parts) > 1 and isinstance(parts[-2], Image) and isinstance(parts[-1], Text):
+                    found = _LABEL.fullmatch(parts[-1].content)
+                    if found:
+                        labelled, label = True, found.group(1)
+                pictures = _pictures(replace(node, children=parts[:-1]) if labelled else node, base, raster_only=True, split_area=split_area)
+                if labelled:
+                    pictures = [replace(p, label=label) for p in pictures]
                 if pictures and pictures[0].strips:
                     flush()
                     plans[id(node)] = [pictures]
@@ -375,12 +395,21 @@ def render_gallery(rows, generator, theme):
     if first.strips:
         paths = materialize(first.strips, generator.base_dir)
         caption = generator.visit_Text(Text(content=first.node.alt))
+        # A split capture is one figure: the first piece carries the number
+        # and the label, later pieces are marked as continuations. Otherwise
+        # "{{@label}}" in the text would point at nothing.
+        lang = getattr(generator, "lang", "zh") or "zh"
+        noun = "Figure" if lang == "en" else "图"
+        continuation = "cont." if lang == "en" else "续"
+        label = f" <{first.label}>" if first.label else ""
         blocks = []
         for i, path in enumerate(paths, 1):
             part = replace(first.node, url=path, width=f"{first.width:.4f}pt")
-            blocks.append("#block(breakable: false, width: 100%)[#align(center)["
-                          + generator.visit_Image(part)
-                          + f"\n#v(4pt)\n#text(size: 9pt)[{caption} ({i}/{len(paths)})]]]")
+            head = ("#figure(" + generator.visit_Image(part).lstrip("#")
+                    + f", caption: [{caption} ({i}/{len(paths)})], supplement: [{noun}])" + label) if i == 1 else (
+                    "#block(breakable: false, width: 100%)[#align(center)[" + generator.visit_Image(part)
+                    + f"\n#v(4pt)\n#text(size: 9pt)[{continuation} ({i}/{len(paths)})]]]")
+            blocks.append(head)
         return "\n\n".join(blocks)
     if first.caption is not None:
         image = generator.visit_Image(replace(first.node, width="100%"))
