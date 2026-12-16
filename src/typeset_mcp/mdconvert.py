@@ -716,6 +716,32 @@ def relocate_image_paths(source: str, prefix: str) -> str:
     return "`".join(part if i % 2 else relocate(part) for i, part in enumerate(parts))
 
 
+# Typst decodes by the file extension, so a JPEG stored as "x.png" fails with
+# "Invalid PNG signature". Such a file is served under its real extension.
+_REAL_EXTENSION = {"jpeg": ".jpg", "png": ".png", "webp": ".webp", "gif": ".gif"}
+
+
+def _correct_extension(source: Path, base_dir: Path) -> str | None:
+    """Path to `source` relative to `base_dir`, with its real format's extension.
+
+    Returns None when the name already matches the content or nothing can be
+    said about it, in which case the original path should be used.
+    """
+    real_format = probe_image(source).get("format")
+    extension = _REAL_EXTENSION.get(real_format)
+    if not extension or source.suffix.lower() == extension:
+        return None
+    import hashlib, shutil
+    assets = base_dir / ".typeset-assets"
+    assets.mkdir(exist_ok=True)
+    with source.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()[:16]
+    target = assets / (digest + extension)
+    if not target.exists():
+        shutil.copy2(source, target)
+    return f".typeset-assets/{target.name}"
+
+
 def _constrain_images(body: str, base_dir: Path, theme: str = "minimal") -> str:
     """Preserve requested sizes within the page and fit unsized images at 96 dpi."""
     body_width, body_height = image_area(theme)
@@ -766,7 +792,11 @@ def _constrain_images(body: str, base_dir: Path, theme: str = "minimal") -> str:
                     shutil.copy2(resolved, target)
                 path = f".typeset-assets/{target.name}"
         else:
-            path = raw_path
+            # Inside base_dir the file is reachable as it is, unless its name
+            # claims a format it does not have.
+            inside = base_dir / raw_path.replace("\\", "/")
+            path = _correct_extension(inside, base_dir) if inside.is_file() else None
+            path = path or raw_path
         candidate = base_dir / path
         if not candidate.is_file():
             return match.group(0)
