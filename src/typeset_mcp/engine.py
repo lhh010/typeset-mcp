@@ -22,6 +22,7 @@ from .imagefetch import localize_images
 from .imageresize import batch_optimize
 from .mdconvert import markdown_to_typst, relocate_image_paths
 from .mdlint import validate_markdown
+from .nbsp import loosen_lists
 from .publish import _fingerprint
 from .quality import page_geometry, pagination_cost, sparse_pages
 
@@ -163,6 +164,7 @@ def typeset_markdown(path: Path) -> dict:
     }
     settings = {**report.get("config", {}), **frontmatter}
     text = path.read_text(encoding="utf-8")
+    text = loosen_lists(text)
     text, localized = localize_images(text, path.parent)
     optimize_manifest = batch_optimize(path.parent, settings.get("theme", "minimal"))
     source = markdown_to_typst(text, settings, base_dir=path.parent)

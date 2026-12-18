@@ -24,6 +24,7 @@ from .mdconvert import (
 from .columns import convert_columns
 from .xref import convert_references
 from .mdlint import _split_frontmatter
+from .nbsp import loosen_lists
 from .publish import _fingerprint
 from .tablewidth import constrain_wide_tables
 
@@ -81,6 +82,7 @@ def typeset_project(manifest_path: Path):
             raise TypesetError("FILE_NOT_FOUND", f"chapter {chapter_file} not found")
         text = chapter_path.read_text(encoding="utf-8")
         body, _fm = _strip_chapter(text)
+        body = loosen_lists(body)
         # full conversion pipeline (same as markdown_to_typst)
         typst_body = convert_markdown_body(body, modern=modern, lang=lang, base_dir=base_dir,
                                            theme=theme, image_layout=config.get("imageLayout", DEFAULT_LAYOUT),
