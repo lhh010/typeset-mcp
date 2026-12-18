@@ -95,8 +95,28 @@ def _shares(cells: list[str], count: int) -> str | None:
     return "(" + ", ".join(shares) + ("," if count == 1 else "") + ")"
 
 
-def constrain_wide_tables(body: str) -> str:
-    """Constrain generated tables without touching explicit column specs."""
+# A column narrower than this cannot hold a readable numeric cell: below it
+# Typst has nowhere to break a number, so columns overprint each other.
+MIN_COLUMN_PT = 30
+
+
+def _spans_columns(count: int, column_width: float) -> bool:
+    """True when `count` columns cannot share one column of a two-column page.
+
+    Measured in the academic theme: 7 numeric columns fit a 227pt column and 8
+    overprint, about 30pt per column either way.
+    """
+    return count >= 2 and count * MIN_COLUMN_PT > column_width
+
+
+def constrain_wide_tables(body: str, column_width: float | None = None) -> str:
+    """Constrain generated tables without touching explicit column specs.
+
+    With a column width given, a table too wide for one column of a
+    two-column page is floated across both of them. Typst only supports this
+    for floating content, so the table moves to the top or bottom of the page,
+    as a LaTeX table* does.
+    """
     out = []
     pos = 0
     # Skip literal examples in inline or fenced raw blocks.
@@ -106,6 +126,19 @@ def constrain_wide_tables(body: str) -> str:
         end, cells = _scan_cells(body, m.end())
         if end < 0:
             break
+        start = m.start()
+        stop = end
+        # "#figure(table(...) ...) <label>": the whole figure spans, so its
+        # caption and its label travel with it.
+        if body.startswith("#figure(", start):
+            close = body.find(") <", end)
+            if close >= 0 and body[close + 3:].find(">") >= 0:
+                stop = body.find(">", close + 3) + 1
+        if column_width and _spans_columns(int(m["count"]), column_width):
+            out.append(body[pos:start])
+            out.append('#place(top, scope: "parent", float: true, clearance: 12pt)[' + body[start:stop] + "]")
+            pos = stop
+            continue
         shares = _shares(cells, int(m["count"]))
         if not shares:
             continue

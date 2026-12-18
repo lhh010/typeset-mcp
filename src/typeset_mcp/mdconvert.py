@@ -38,7 +38,7 @@ from .errors import TypesetError
 from .xref import convert_references
 from .imageinfo import probe_image
 from .gallery import DEFAULT_LAYOUT, plan_document, render_gallery
-from .layout import KNOWN_THEMES, PAPER_GUTTER_PT, STYLES, design, image_area
+from .layout import KNOWN_THEMES, PAPER_COLUMN_PT, PAPER_GUTTER_PT, STYLES, design, image_area
 
 IMAGE_CALL_RE = re.compile(r'#image\(\s*"([^"\n]+)"\s*(?:,\s*((?:[^(\)"\n]|"(?:\\.|[^"\\])*")*))?\)')
 # Skip quoted alt text when scanning the converter's named arguments.
@@ -967,7 +967,8 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     body = bind_table_captions(body, lang)
     body = convert_figure_refs(body)
     if enhanced:
-        body = constrain_wide_tables(body)
+       body = constrain_wide_tables(
+            body, PAPER_COLUMN_PT if theme == "academic" else None)
     # Citations come last: they turn escaped "[@key]" into #cite(<key>).
     if bib_path is not None or bib_placeholder in body:
         body = convert_citations(body)

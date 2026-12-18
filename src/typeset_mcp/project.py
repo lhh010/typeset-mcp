@@ -9,7 +9,7 @@ from .engine import compile_layout
 from .gallery import DEFAULT_LAYOUT
 from .errors import TypesetError
 from .imageresize import batch_optimize
-from .layout import design
+from .layout import PAPER_COLUMN_PT, design
 from .mdconvert import (
     build_preamble,
     convert_markdown_body,
@@ -92,7 +92,8 @@ def typeset_project(manifest_path: Path):
         typst_body = convert_columns(typst_body, theme)
         typst_body = convert_references(typst_body)
         if modern:
-            typst_body = constrain_wide_tables(typst_body)
+            typst_body = constrain_wide_tables(
+                typst_body, PAPER_COLUMN_PT if theme == "academic" else None)
         # escape bare $ that would enter Typst math mode
         typst_body = re.sub(r"(?<!\\)\$(?!\$)", r"\\$", typst_body)
         chapter_title = _fm.get("title") if isinstance(_fm.get("title"), str) else ""
