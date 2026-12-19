@@ -81,5 +81,5 @@ keys.
 - Warm compiles take well under a second; do not batch edits out of
   fear of recompiling.
 - On `COMPILE_FAILED` read the message: it carries Typst's file, line,
-  and column. Math (`$...$`) needs the mitex package; the first compile
-  downloads it, later compiles use the cache.
+  and column. Math (`$...$`) needs the mitex package, which ships with
+  typeset-mcp: no download is involved.

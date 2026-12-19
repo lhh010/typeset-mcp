@@ -42,28 +42,32 @@ jobs:
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
 
       - name: Pre-download Typst packages
+        # Converting any document with math adds an import of a Typst package, and
+        # compiling then fetches it over the network. typst.compile has no timeout,
+        # so a test that meets an empty cache can wait on the network for the whole
+        # job. This step fills the cache first, through the real conversion, and
+        # must succeed: it is the one place the download may fail loudly and early.
         run: |
           mkdir -p .typst/cache
           python -c "
           from typeset_mcp.engine import set_cache_dir, compile_pdf
+          from typeset_mcp.mdconvert import markdown_to_typst
           from pathlib import Path
           set_cache_dir(Path('.typst/cache'))
           src = Path('.typst/warmup.typ')
-          src.write_text('''
-          #set page(width: 100pt, height: 50pt)
-          $x^2 + y^2 = z^2$
-          ''', encoding='utf-8')
-          try:
-              compile_pdf(src, Path('.typst/warmup.pdf'))
-              print('warmup OK')
-          except Exception as e:
-              print(f'warmup failed (math package): {e}')
+          src.write_text(markdown_to_typst('$x^2 + y^2 = z^2$', {}), encoding='utf-8')
+          compile_pdf(src, Path('.typst/warmup.pdf'))
+          print('warmup OK: the math package is in the cache')
           "
 
       - name: Create test directories
         run: python -c "from pathlib import Path; Path('.tmp').mkdir(exist_ok=True); Path('.typst/cache').mkdir(parents=True, exist_ok=True)"
 
       - name: Run tests
+        # A run takes one to two minutes. One that is still going after eight is
+        # not slow but stuck, and is stopped so that it shows as cancelled rather
+        # than holding the job for GitHub's fifteen-minute default.
+        timeout-minutes: 8
         run: python -X utf8 -m unittest discover -s tests -v 2>&1
         env:
           PYTHONIOENCODING: utf-8

@@ -48,6 +48,21 @@ def default_font_paths() -> list[str]:
     return ["/usr/share/fonts", "/usr/local/share/fonts"]
 
 
+# Typst packages shipped inside the wheel, laid out as Typst looks for them:
+# preview/<name>/<version>/. Converting a document that has math, or a Mermaid
+# diagram, adds an import of such a package, and compiling it would otherwise
+# fetch it over the network on first use. typst.compile has no timeout, so an
+# offline user would wait for ever with no error. Given here as package_path, a
+# shipped package resolves locally; one that is not shipped still downloads into
+# the cache, so documents that use other packages keep working.
+SHIPPED_PACKAGES = Path(__file__).resolve().parent / "data" / "typst-packages"
+
+
+def shipped_package_path() -> str | None:
+    """Where shipped Typst packages live, or None when none are installed."""
+    return str(SHIPPED_PACKAGES) if (SHIPPED_PACKAGES / "preview").is_dir() else None
+
+
 def compile_pdf(
     source: Path,
     output: Path,
@@ -67,7 +82,7 @@ def compile_pdf(
             output=str(output),
             root=str(root if root is not None else source.parent),
             font_paths=default_font_paths() if font_paths is None else font_paths,
-            package_path=None,
+            package_path=shipped_package_path(),
             package_cache_path=str(cache),
         )
     except typst.TypstError as error:

@@ -237,8 +237,7 @@ the built-in line-following robot schematic. Omit it for a text-only B.
 
 - Fence a mermaid diagram with ```mermaid. It renders at Typst-compile
   time through the mmdr package: no browser, no extra binary.
-- The first diagram compile downloads mmdr into the package cache; later
-  compiles are offline.
+- mmdr ships with typeset-mcp, so diagrams compile offline.
 - Keep diagrams modest (a dozen nodes); huge graphs shrink to fit and
   lose detail.
 
@@ -362,5 +361,5 @@ flowing two-column text.
 
 ## Math
 
-- Inline math `$...$`, block math `$$...$$`. The first math compile
-  downloads the mitex package (network) and caches it.
+- Inline math `$...$`, block math `$$...$$`. mitex ships with typeset-mcp,
+  so math compiles offline.

@@ -242,7 +242,7 @@ The server ships two methodology guides that MCP agents read before typesetting:
 - Python ≥ 3.12
 - Windows / macOS / Linux
 - Fonts: Microsoft YaHei or any CJK font (for Chinese), Times New Roman (Latin)
-- First compile downloads Typst packages (mitex for math, mmdr for mermaid) — subsequent compiles are offline
+- Typst packages for math (mitex) and Mermaid diagrams (mmdr) ship inside the wheel, so compiles need no network
 
 ## Development
 
@@ -253,7 +253,7 @@ uv sync
 uv run python -X utf8 -m unittest discover -s tests
 ```
 
-93 tests, no network required (except first-time package downloads).
+The test suite needs no network: the Typst packages it uses ship with the package.
 
 ## License
 
