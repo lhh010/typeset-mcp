@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "typeset-mcp"
-version = "0.5.2"
+version = "0.5.3"
 description = "MCP server that typesets Markdown documents to PDF with the Typst engine (CJK-first)"
 readme = "README.md"
 license = "MIT"
