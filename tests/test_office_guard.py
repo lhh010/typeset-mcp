@@ -14,6 +14,7 @@ must still be let through, or nobody could render at all.
 """
 
 import ctypes
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,6 +34,7 @@ def _fake_token(result):
     return open_token
 
 
+@unittest.skipUnless(os.name == "nt", "the Office guard reads a Windows integrity level")
 class IntegrityVerdictTest(unittest.TestCase):
     def test_an_unqueryable_token_is_unknown(self):
         # ERROR_INVALID_HANDLE is what a restricted process gets here.
