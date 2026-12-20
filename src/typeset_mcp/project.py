@@ -20,6 +20,7 @@ from .mdconvert import (
     _constrain_images,
     _fix_big_delimiters,
     _inline_stylesheets,
+    _cjk_spacing_rule,
 )
 from .columns import convert_columns
 from .xref import convert_references
@@ -111,6 +112,7 @@ def typeset_project(manifest_path: Path):
         title=str(title) if modern else "", author=str(author),
         font_family=family, style=style,
     )
+    preamble += _cjk_spacing_rule(config)
     # inject stylesheet from manifest (same as document flow)
     if config.get("pagination") == "balanced" and theme != "beamer":
         preamble += "// typeset-mcp pagination slot\n"

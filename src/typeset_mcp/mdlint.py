@@ -46,6 +46,7 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "coverImage": "str",
     "environment": "str",
     "outline": "bool",
+    "cjkSpacing": "bool",
     "abstract": "str",
     "affiliation": "str",
     "pagination": "str",

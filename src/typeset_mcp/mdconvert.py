@@ -212,6 +212,19 @@ def convert_markdown_body(markdown: str, *, modern: bool = False, lang: str = "z
     generator.breaks = page_breaks(document)
     return generator.generate(document)
 
+def _cjk_spacing_rule(settings: dict) -> str:
+    """Turn off the gap Typst puts between CJK and Latin text when asked to.
+
+    Typst inserts about a quarter of an em between Chinese and a Latin letter or
+    digit, so a group label is set with spaces around its number. That is the
+    usual convention for prose and the default here. In short table labels some
+    want the text exactly as written, so cjkSpacing false turns the gap off. It
+    is left out when true, so existing documents and custom stylesheets behave
+    as before.
+    """
+    return "" if settings.get("cjkSpacing", True) else "#set text(cjk-latin-spacing: none)\n"
+
+
 def build_preamble(
     lang: str,
     numbering: bool,
@@ -998,6 +1011,7 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     )
     if resolved:
         front += _document_block(settings, resolved)
+    front += _cjk_spacing_rule(settings)
     if settings.get("pagination") == "balanced" and theme != "beamer":
         front += "// typeset-mcp pagination slot\n"
     if base_dir is not None:

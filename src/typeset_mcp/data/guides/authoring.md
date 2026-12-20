@@ -26,7 +26,9 @@ titles carry manual numbers; when most headings already start with a number
 and you do not set this key, numbering switches off by itself so numbers
 are not doubled), `style` (classic | modern | editorial | mono),
 `fontFamily` (sans | serif for styled documents), `keywords` (list of str),
-`stylesheet` (.typ path or list), `buildDir` (relative directory).
+`stylesheet` (.typ path or list), `buildDir` (relative directory),
+`cjkSpacing` (bool, gap between CJK and Latin text, default true — set false
+to keep such text exactly as written).
 Unknown keys are advisory findings; wrong types are errors with the
 expected type in the message.
 
@@ -198,6 +200,11 @@ the built-in line-following robot schematic. Omit it for a text-only B.
 - Every body row must match the header's column count.
 - Under `style: modern` the header row is tinted and bold automatically;
   do not hand-format header cells with bold markers.
+- A short label is never broken across lines: a column is given at least the
+  width of its shortest unbreakable cell before the rest is shared out.
+- Chinese next to a digit or a Latin letter gets a quarter-em gap by
+  convention, so `第2组` is set as `第 2 组`. In a short label you may want
+  the text as written: set `cjkSpacing: false` in the frontmatter.
 - In modern tables with a long identifier, short columns keep their
   natural widths and long fields share the remaining space. Leave
   underscores and long numeric IDs intact. The renderer adds wrap

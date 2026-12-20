@@ -37,6 +37,7 @@ ALLOWED_KEYS = {
     "reportNo",
     "environment",
     "outline",
+    "cjkSpacing",
     "pagination",
     "imageLayout",
     "longImages",
