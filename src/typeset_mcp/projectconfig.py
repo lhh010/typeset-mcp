@@ -38,6 +38,7 @@ ALLOWED_KEYS = {
     "environment",
     "outline",
     "cjkSpacing",
+    "runningHeader",
     "pagination",
     "imageLayout",
     "longImages",

@@ -29,8 +29,23 @@ are not doubled), `style` (classic | modern | editorial | mono),
 `stylesheet` (.typ path or list), `buildDir` (relative directory),
 `cjkSpacing` (bool, gap between CJK and Latin text, default true — set false
 to keep such text exactly as written).
+`runningHeader` (bool, default false — see below).
 Unknown keys are advisory findings; wrong types are errors with the
 expected type in the message.
+
+## Running header
+
+A report or book longer than a few pages gives no sign of which chapter a page
+belongs to. Set `runningHeader: true` to put the current top-level heading in
+the top margin, right-aligned and grey. It is off by default because it changes
+every body page.
+
+- The name is looked up at layout time, so a chapter that spans several pages
+  keeps its name on each of them; nothing is counted.
+- A document that only uses `##` falls back to the level-2 heading.
+- The cover, the contents page and page one carry no header. Slides and the
+  homework info block ignore the key.
+- A book takes the key from its manifest, so every chapter is named.
 
 ## Image size and pagination
 

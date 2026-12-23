@@ -21,6 +21,7 @@ from .mdconvert import (
     _fix_big_delimiters,
     _inline_stylesheets,
     _cjk_spacing_rule,
+    _running_header_rule,
 )
 from .columns import convert_columns
 from .xref import convert_references
@@ -113,6 +114,7 @@ def typeset_project(manifest_path: Path):
         font_family=family, style=style,
     )
     preamble += _cjk_spacing_rule(config)
+    preamble += _running_header_rule(config, theme)
     # inject stylesheet from manifest (same as document flow)
     if config.get("pagination") == "balanced" and theme != "beamer":
         preamble += "// typeset-mcp pagination slot\n"

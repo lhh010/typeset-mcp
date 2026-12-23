@@ -225,6 +225,38 @@ def _cjk_spacing_rule(settings: dict) -> str:
     return "" if settings.get("cjkSpacing", True) else "#set text(cjk-latin-spacing: none)\n"
 
 
+def _running_header_rule(settings: dict, theme: str) -> str:
+    """Put the current top-level heading in the page margin, when asked.
+
+    A long report or book otherwise gives no sign of which chapter a page
+    belongs to. The heading is looked up at layout time, so no page counting is
+    involved: the header shows the last level-1 heading that starts on or before
+    its page, falling back to level 2 for documents that never use level 1. The
+    first page and the cover carry none, and slides and the homework info block
+    have their own furniture.
+    """
+    if not settings.get("runningHeader") or theme in ("beamer", "homework"):
+        return ""
+    # Adjacent string literals would join into one line, and Typst needs a break
+    # between statements, so the rule is built line by line.
+    return "\n".join([
+        "#set page(header: context {",
+        "  let p = here().page()",
+        "  if p > 1 {",
+        "    let h = query(heading.where(level: 1)).filter(x => x.location().page() <= p)",
+        "    if h.len() == 0 {",
+        "      h = query(heading.where(level: 2)).filter(x => x.location().page() <= p)",
+        "    }",
+        "    if h.len() > 0 {",
+        "      set text(size: 8.5pt, fill: luma(130))",
+        "      align(right)[#h.last().body]",
+        "    }",
+        "  }",
+        "})",
+        "",
+    ])
+
+
 def build_preamble(
     lang: str,
     numbering: bool,
@@ -1012,6 +1044,7 @@ def markdown_to_typst(markdown: str, frontmatter: dict | None = None, base_dir: 
     if resolved:
         front += _document_block(settings, resolved)
     front += _cjk_spacing_rule(settings)
+    front += _running_header_rule(settings, theme)
     if settings.get("pagination") == "balanced" and theme != "beamer":
         front += "// typeset-mcp pagination slot\n"
     if base_dir is not None:

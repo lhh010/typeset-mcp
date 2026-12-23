@@ -47,6 +47,7 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "environment": "str",
     "outline": "bool",
     "cjkSpacing": "bool",
+    "runningHeader": "bool",
     "abstract": "str",
     "affiliation": "str",
     "pagination": "str",
