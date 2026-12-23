@@ -33,7 +33,10 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Install
-        run: pip install -e .
+        # pip retries a dead index for minutes; bound it so a network stall fails
+        # here in a minute or two instead of holding the job.
+        timeout-minutes: 5
+        run: pip install -e . --retries 2 --timeout 20
 
       - name: Install CJK fonts for PDF rendering and text extraction
         if: runner.os == 'Linux'
@@ -42,11 +45,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
 
       - name: Pre-download Typst packages
-        # Converting any document with math adds an import of a Typst package, and
-        # compiling then fetches it over the network. typst.compile has no timeout,
-        # so a test that meets an empty cache can wait on the network for the whole
-        # job. This step fills the cache first, through the real conversion, and
-        # must succeed: it is the one place the download may fail loudly and early.
+        timeout-minutes: 3
+        # mitex and mmdr ship with the package, so this compiles without the network
+        # and proves they resolve from the shipped copy. A failure here means the
+        # installed package is incomplete, which is worth catching before the suite.
         run: |
           mkdir -p .typst/cache
           python -c "

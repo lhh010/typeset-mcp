@@ -10,6 +10,11 @@ ship inside the wheel and are given to Typst as package_path.
 Typst looks in package_path first and only downloads what is not there, so a
 document that uses some other package still works as before. The proof that
 nothing was downloaded is that the cache stays empty.
+
+Two of the tests below need a package that is not shipped, so they are the only
+ones that must reach the network. They run in a child process with a deadline and
+skip when it expires, because a compile that waits on a dead network would hold
+the whole suite: that is the very failure this module exists to prevent.
 """
 
 import subprocess
@@ -18,12 +23,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from typeset_mcp.engine import SHIPPED_PACKAGES, compile_pdf, shipped_package_path
+from typeset_mcp.engine import SHIPPED_PACKAGES, shipped_package_path
 from typeset_mcp.mdconvert import markdown_to_typst
 
 REPO = Path(__file__).resolve().parents[1]
 NL = chr(10)
 FENCE = chr(96) * 3
+DEADLINE = 90
 
 MATH = "$x^2 + y^2 = z^2$ and $\\mathcal{L}_{\\mathrm{recon}}$"
 DIAGRAM = FENCE + "mermaid" + NL + "graph LR; A --> B" + NL + FENCE
@@ -36,24 +42,24 @@ class ShippedPackagesTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
 
-    def _compile(self, name, markdown, cache):
-        """Compile in a child process, so a compile waiting on a network that
-        never answers cannot hang the test suite."""
-        source = self.dir / (name + ".typ")
-        source.write_text(markdown_to_typst("# T" + NL + NL + markdown, {}), encoding="utf-8")
+    def _run(self, body):
+        """Run Python in a child process; None when it did not finish in time."""
         child = NL.join([
             "import sys",
             "sys.path.insert(0, %r)" % str(REPO / "src"),
             "from pathlib import Path",
-            "from typeset_mcp.engine import compile_pdf",
-            "r = compile_pdf(Path(%r), Path(%r), root=Path(%r), package_cache_path=Path(%r))"
-            % (str(source), str(self.dir / (name + ".pdf")), str(self.dir), str(cache)),
-            "print(r['ms'])",
-        ])
-        result = subprocess.run([sys.executable, "-X", "utf8", "-W", "ignore", "-c", child],
-                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+            "import typeset_mcp.engine as engine",
+        ] + body)
+        try:
+            result = subprocess.run(
+                [sys.executable, "-X", "utf8", "-W", "ignore", "-c", child],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=DEADLINE,
+            )
+        except subprocess.TimeoutExpired:
+            return None
         self.assertEqual(0, result.returncode, (result.stdout + result.stderr)[-400:])
-        return sorted(p.relative_to(cache).as_posix() for p in cache.rglob("*") if p.is_file()) if cache.exists() else []
+        return result
 
     def test_both_packages_ship_with_their_licences(self):
         for spec in ["mitex/0.2.6", "mmdr/0.2.1"]:
@@ -61,46 +67,59 @@ class ShippedPackagesTest(unittest.TestCase):
             with self.subTest(package=spec):
                 self.assertTrue((folder / "typst.toml").is_file(), "the package itself")
                 self.assertTrue((folder / "LICENSE").is_file(), "its licence must ship with it")
-        self.assertTrue(str(SHIPPED_PACKAGES) == shipped_package_path())
+        self.assertEqual(str(SHIPPED_PACKAGES), shipped_package_path())
 
     def test_math_and_mermaid_compile_without_downloading(self):
         for name, markdown, package in [("math", MATH, "mitex"), ("diagram", DIAGRAM, "mmdr")]:
             with self.subTest(document=name):
                 self.assertIn("@preview/" + package, markdown_to_typst(markdown, {}))
+                source = self.dir / (name + ".typ")
+                source.write_text(markdown_to_typst("# T" + NL + NL + markdown, {}), encoding="utf-8")
                 cache = self.dir / ("cold-" + name)
                 cache.mkdir()
-                self.assertEqual(self._compile(name, markdown, cache), [], "something was downloaded")
+                done = self._run([
+                    "engine.compile_pdf(Path(%r), Path(%r), root=Path(%r), package_cache_path=Path(%r))"
+                    % (str(source), str(self.dir / (name + ".pdf")), str(self.dir), str(cache)),
+                ])
+                self.assertIsNotNone(done, "a shipped package must not need the network")
+                self.assertEqual([], sorted(p.relative_to(cache).as_posix()
+                                            for p in cache.rglob("*") if p.is_file()),
+                                 "something was downloaded")
                 self.assertTrue((self.dir / (name + ".pdf")).is_file())
 
     def test_a_package_that_is_not_shipped_still_downloads(self):
-        # codly is a real, small table package that the wheel does not carry.
+        # cmarker renders Markdown: small, and it compiles on Typst 0.15. The
+        # package only has to be real and absent from the wheel.
         source = self.dir / "other.typ"
-        # cmarker renders Markdown. It is small, and it compiles on Typst 0.15:
-        # the package only has to be real and absent from the wheel.
         source.write_text(
-            '#import "@preview/cmarker:0.1.7": *' + NL + "#render(\"*hi*\")" + NL,
+            '#import "@preview/cmarker:0.1.7": *' + NL + '#render("*hi*")' + NL,
             encoding="utf-8",
         )
         cache = self.dir / "cold-other"
         cache.mkdir()
-        compile_pdf(source, self.dir / "other.pdf", root=self.dir, package_cache_path=cache)
+        done = self._run([
+            "engine.compile_pdf(Path(%r), Path(%r), root=Path(%r), package_cache_path=Path(%r))"
+            % (str(source), str(self.dir / "other.pdf"), str(self.dir), str(cache)),
+        ])
+        if done is None:
+            self.skipTest("no network to fetch a package that is not shipped")
         self.assertTrue(any("cmarker" in name for name in
                             (p.relative_to(cache).as_posix() for p in cache.rglob("*") if p.is_file())))
 
     def test_without_shipped_packages_it_falls_back_to_the_cache(self):
-        real = SHIPPED_PACKAGES
         source = self.dir / "fallback.typ"
         source.write_text(markdown_to_typst(MATH, {}), encoding="utf-8")
         cache = self.dir / "cold-fallback"
         cache.mkdir()
-        try:
-            import typeset_mcp.engine as engine
-            engine.SHIPPED_PACKAGES = self.dir / "not-installed"
-            compile_pdf(source, self.dir / "fallback.pdf", root=self.dir, package_cache_path=cache)
-        finally:
-            import typeset_mcp.engine as engine
-            engine.SHIPPED_PACKAGES = real
-        self.assertGreater(len([p for p in cache.rglob("*") if p.is_file()]), 0, "nothing was downloaded")
+        done = self._run([
+            "engine.SHIPPED_PACKAGES = Path(%r)" % str(self.dir / "not-installed"),
+            "engine.compile_pdf(Path(%r), Path(%r), root=Path(%r), package_cache_path=Path(%r))"
+            % (str(source), str(self.dir / "fallback.pdf"), str(self.dir), str(cache)),
+        ])
+        if done is None:
+            self.skipTest("no network to fetch the package when none is shipped")
+        self.assertGreater(len([p for p in cache.rglob("*") if p.is_file()]), 0,
+                           "nothing was downloaded")
 
 
 if __name__ == "__main__":
