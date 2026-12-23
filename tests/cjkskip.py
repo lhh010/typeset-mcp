@@ -9,6 +9,14 @@ import sys
 import unittest
 from pathlib import Path
 
+# Every test module that writes under .tmp imports this file, and unittest
+# imports all modules before running any test, so creating the directory here
+# covers the whole run. Without it a fresh checkout fails in whichever test
+# asks for a temporary directory first.
+REPO = Path(__file__).resolve().parents[1]
+SCRATCH = REPO / ".tmp"
+SCRATCH.mkdir(parents=True, exist_ok=True)
+
 
 def _cjk_extraction_works() -> bool:
     """Probe whether CJK text can be extracted from a Typst-built PDF."""

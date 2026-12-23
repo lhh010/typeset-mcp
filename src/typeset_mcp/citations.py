@@ -121,13 +121,17 @@ def convert_citations(body: str) -> str:
 
     Runs after md2typst, which escapes brackets and @.
     """
-    # Locator form first: "[见 @x, 第 3 页]" -> #cite(<x>, prefix: [见], suffix: [, 第 3 页])
+    # Locator form first: the words around the key become plain text, because
+    # Typst 0.15 accepts no prefix or suffix on a cite. "[见 @x, 第 3 页]"
+    # therefore becomes the text "见 " before the cite and ", 第 3 页" after it.
     def _loc(m):
         return _cite_call([m.group(2)], m.group(1), m.group(3) or "")
 
     body = CITE_LOCATOR_RE.sub(_loc, body)
 
-    # Multi-key form: "[@a; @b]" -> #cite(<a>, <b>)
+    # Multi-key form: "[@a; @b]" becomes two adjacent cites, #cite(<a>) and
+    # #cite(<b>), because one cite takes one label. They read as [1], [2]
+    # rather than a merged [1, 2].
     def _multi(m):
         return _cite_call(_keys(m.group(1)))
 

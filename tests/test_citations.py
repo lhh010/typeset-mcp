@@ -68,10 +68,10 @@ class ResolveTest(unittest.TestCase):
     def setUp(self):
         import tempfile
 
+        (REPO / ".tmp").mkdir(parents=True, exist_ok=True)
         self.tmp = tempfile.TemporaryDirectory(dir=REPO / ".tmp")
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
-        (REPO / ".tmp").mkdir(exist_ok=True)
         (self.dir / "refs.bib").write_text("@book{k, title={T}}", encoding="utf-8")
 
     def test_block_is_replaced_by_placeholder(self):
