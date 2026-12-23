@@ -78,6 +78,24 @@ class RunningHeaderTest(unittest.TestCase):
         self.assertTrue(second, "no page names the second chapter")
         self.assertLess(max(first), min(second), "the chapters are out of order")
 
+    def test_the_contents_page_and_a_document_without_headings_stay_clean(self):
+        # The contents page is itself a level-1 heading with outlined false.
+        # Counting it put the word Contents in the margin on the contents page
+        # and, when a document had no headings at all, on every body page.
+        pdf = self._build("runningHeader: true")
+        count = len(pdfium.PdfDocument(pdf))
+        for page in range(count):
+            self.assertNotIn("\u76ee\u5f55", _header_text(pdf, page), f"page {page + 1} shows the contents label")
+
+        plain = self.dir / "plain.md"
+        plain.write_text(NL.join([
+            "---", "title: \u62a5\u544a", "lang: zh", "theme: report",
+            "runningHeader: true", "---", "", BODY * 3,
+        ]) + NL, encoding="utf-8")
+        bare = typeset_markdown(plain)["output"]
+        for page in range(len(pdfium.PdfDocument(bare))):
+            self.assertEqual(_header_text(bare, page), "", f"page {page + 1} of a headingless document has a header")
+
     def test_a_book_carries_the_header_too(self):
         book = self.dir / "book"
         book.mkdir()

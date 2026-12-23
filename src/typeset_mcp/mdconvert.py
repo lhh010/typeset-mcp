@@ -231,9 +231,13 @@ def _running_header_rule(settings: dict, theme: str) -> str:
     A long report or book otherwise gives no sign of which chapter a page
     belongs to. The heading is looked up at layout time, so no page counting is
     involved: the header shows the last level-1 heading that starts on or before
-    its page, falling back to level 2 for documents that never use level 1. The
-    first page and the cover carry none, and slides and the homework info block
-    have their own furniture.
+    its page, falling back to level 2 for documents that never use level 1.
+
+    Only outlined headings count. The contents page is itself a level-1 heading
+    with outlined false, so counting it put the word Contents in the margin on
+    the contents page and, for a document with no headings at all, on every body
+    page. The first page and the cover carry none either, and slides and the
+    homework info block have their own furniture.
     """
     if not settings.get("runningHeader") or theme in ("beamer", "homework"):
         return ""
@@ -243,9 +247,9 @@ def _running_header_rule(settings: dict, theme: str) -> str:
         "#set page(header: context {",
         "  let p = here().page()",
         "  if p > 1 {",
-        "    let h = query(heading.where(level: 1)).filter(x => x.location().page() <= p)",
+        "    let h = query(heading.where(level: 1, outlined: true)).filter(x => x.location().page() <= p)",
         "    if h.len() == 0 {",
-        "      h = query(heading.where(level: 2)).filter(x => x.location().page() <= p)",
+        "      h = query(heading.where(level: 2, outlined: true)).filter(x => x.location().page() <= p)",
         "    }",
         "    if h.len() > 0 {",
         "      set text(size: 8.5pt, fill: luma(130))",
