@@ -12,6 +12,11 @@ from PIL import Image
 
 from .errors import TypesetError
 
+# Share of the body height one piece may use. The rest is left for the caption
+# line under each piece; a piece is drawn unbreakable, so a value too close to
+# 1 pushes the whole piece to the next page and wastes more than it saves.
+STRIP_BUDGET = .88
+
 
 @dataclass(frozen=True)
 class StripPlan:
@@ -28,7 +33,7 @@ def plan_strips(source: Path, w: float, h: float, width: float, height: float) -
     if h < 2 * w or full_height <= height * .96:
         return None
     # Bound one capture to 24 pieces, scaling down unusually long logs.
-    budget = height * .78
+    budget = height * STRIP_BUDGET
     if full_height > 24 * budget:
         fitted *= 24 * budget / full_height
         full_height = 24 * budget

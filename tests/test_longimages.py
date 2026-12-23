@@ -10,6 +10,7 @@ from pypdf import PdfReader
 from typeset_mcp.audit import audit_pdf
 from typeset_mcp.engine import set_cache_dir, typeset_markdown
 from typeset_mcp.longimages import _ranges, plan_strips
+from typeset_mcp.layout import image_area
 from typeset_mcp.mdconvert import convert_markdown_body
 from typeset_mcp.mdlint import validate_markdown
 from typeset_mcp.measure import measure_document
@@ -95,6 +96,25 @@ class LongImageTest(unittest.TestCase):
                             encoding="utf-8")
         result = typeset_project(manifest)
         self.assertIn("(3/3)", "".join(PdfReader(result["output"]).pages[-1].extract_text().split()))
+
+    def test_pieces_do_not_waste_a_page_between_them(self):
+        # Each piece is drawn unbreakable, so whatever a piece leaves unused at
+        # the foot of its page is lost. At the old budget of 78% a 3000pt capture
+        # needed six pieces and left 1200pt empty in total, nearly two pages.
+        tall = self.root / "tall.png"
+        with Image.new("RGB", (500, 4000), "white") as image:
+            draw = ImageDraw.Draw(image)
+            for y in range(0, 4000, 20):
+                draw.rectangle((10, y, 440, y + 10), fill=(y % 251, 40, 50))
+            image.save(tall)
+        plan = plan_strips(tall, 500 * .75, 4000 * .75, 470, 700)
+        self.assertIsNotNone(plan)
+        _, body_height = image_area("minimal")
+        unused = plan.count * body_height - plan.height
+        self.assertLess(
+            unused, body_height,
+            f"{plan.count} pieces leave {unused:.0f}pt unused, more than one page",
+        )
 
     def test_pagebreak_is_weak_and_literal_in_examples(self):
         marker = "\n\n::: pagebreak\n\n"
