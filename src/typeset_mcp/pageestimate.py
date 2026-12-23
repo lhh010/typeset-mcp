@@ -183,6 +183,16 @@ def _diagram(code, height):
     return min(height, 180)
 
 
+# Line pitch and paragraph gap, as multiples of the body size. Measured against
+# real builds rather than read off the preamble: the estimate only has to land on
+# the right page, and a test holds each style within one page of the compiled PDF.
+# Each value sits in the middle of the range that matched real builds: for the
+# classic style, 1.55 to 1.80 all agreed on every length tried, and 1.46 was one
+# page short at 100 paragraphs. The two-column theme is accurate only near 1.22.
+LINE_PITCH = {"paper": 1.22, "styled": 1.48, "classic": 1.62}
+PAR_GAP = {"paper": .5, "styled": .68, "classic": 1.2}
+
+
 def estimate_pages(doc, settings, geo, plans, images, table_lines):
     """Walk the same gallery groups as the renderer and place blocks in order."""
     theme = geo["theme"]
@@ -191,8 +201,8 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
     size = geo["bodySizePt"]
     width, height = image_area(theme)
     flow = _Flow(height, 2 if paper else 1)
-    gap = size * (.5 if paper else .68 if styled else 1.2)
-    leading = size * (1.22 if paper else 1.48 if styled else 1.46)
+    gap = size * PAR_GAP["paper" if paper else "styled" if styled else "classic"]
+    leading = size * LINE_PITCH["paper" if paper else "styled" if styled else "classic"]
     by_path = defaultdict(deque)
     for record in images:
         by_path[urllib.parse.unquote(record["path"])].append(record)
