@@ -21,6 +21,7 @@ import yaml
 
 from .errors import TypesetError
 from .covers import COVER_ALIASES, COVER_LAYOUTS, choose_layout
+from .citations import BIB_STYLES
 from .imageinfo import SUPPORTED_FORMATS, probe_image
 from .layout import TEXT_WIDTH_PT
 from .projectconfig import load_project_config
@@ -319,10 +320,20 @@ def _split_frontmatter(text: str, findings: list[Finding]) -> tuple[dict, str, i
 
 
 def _check_frontmatter(frontmatter: dict, findings: list[Finding]) -> None:
+    # A name Typst does not know is not passed through: it would fail the whole
+    # document with "unknown style". bib_style falls back to the default instead,
+    # so without this check a typo would silently change every citation.
     for key, options in (("pagination", ("normal", "balanced")),
                          ("longImages", ("fit", "split")),
-                         ("imageLayout", ("adaptive", "single", "auto", "pairs"))):
+                         ("imageLayout", ("adaptive", "single", "auto", "pairs")),
+                         ("bibStyle", BIB_STYLES)):
         if isinstance(frontmatter.get(key), str) and frontmatter[key] not in options:
+            if key == "bibStyle":
+                findings.append(Finding("LAYOUT_OPTION", "error", 1,
+                                        f"Invalid {key} value.",
+                                        "Choose one of: " + ", ".join(BIB_STYLES)
+                                        + ". Omit the key for the default style."))
+                continue
             findings.append(Finding("LAYOUT_OPTION", "error", 1,
                                     f"Invalid {key} value.", "Choose " + ", ".join(options) + "."))
     for key, value in frontmatter.items():

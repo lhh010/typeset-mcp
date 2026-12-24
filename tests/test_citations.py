@@ -112,6 +112,85 @@ class BlockTest(unittest.TestCase):
     def test_unknown_style_falls_back(self):
         self.assertEqual(bib_style("en", "made-up"), "ieee")
 
+
+class StyleCatalogueTest(unittest.TestCase):
+    """Every style the code offers must be a name Typst accepts."""
+
+    def setUp(self):
+        import tempfile
+
+        from typeset_mcp.engine import set_cache_dir
+
+        set_cache_dir(REPO / ".typst" / "cache")
+        (REPO / ".tmp").mkdir(parents=True, exist_ok=True)
+        tmp = tempfile.TemporaryDirectory(dir=REPO / ".tmp")
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        (self.dir / "refs.bib").write_text(
+            "@article{k, title={T}, author={A}, year={2020}}", encoding="utf-8"
+        )
+
+    def test_every_offered_style_builds(self):
+        # A name Typst does not know fails the whole document, and three such
+        # names sat on this list unnoticed because nothing compiled them.
+        from typeset_mcp.engine import typeset_markdown
+        from typeset_mcp.citations import BIB_STYLES
+
+        self.assertGreaterEqual(len(BIB_STYLES), 3)
+        for style in BIB_STYLES:
+            with self.subTest(style=style):
+                md = self.dir / "doc.md"
+                md.write_text(
+                    "---\ntitle: t\nlang: zh\ntheme: minimal\nbibStyle: "
+                    + style
+                    + "\n---\n\nOne [@k].\n\n::: bibliography refs.bib\n:::\n",
+                    encoding="utf-8",
+                )
+                typeset_markdown(md)  # raises COMPILE_FAILED on an unknown name
+
+    def test_the_old_names_that_never_worked_are_gone(self):
+        from typeset_mcp.citations import BIB_STYLES
+
+        for name in ("numeric", "author-date", "chicago"):
+            self.assertNotIn(name, BIB_STYLES)
+
+
+class StyleLintTest(unittest.TestCase):
+    """An unknown bibStyle is an error before any compiling, not a silent swap."""
+
+    def setUp(self):
+        import tempfile
+
+        from typeset_mcp.engine import set_cache_dir
+
+        set_cache_dir(REPO / ".typst" / "cache")
+        (REPO / ".tmp").mkdir(parents=True, exist_ok=True)
+        tmp = tempfile.TemporaryDirectory(dir=REPO / ".tmp")
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def _lint(self, style):
+        from typeset_mcp.mdlint import validate_markdown
+
+        md = self.dir / "doc.md"
+        md.write_text(
+            "---\ntitle: t\nbibStyle: " + style + "\n---\n\nOne [@k].\n",
+            encoding="utf-8",
+        )
+        return validate_markdown(md)
+
+    def test_a_name_typst_rejects_is_a_lint_error(self):
+        for style in ("numeric", "chicago", "made-up"):
+            with self.subTest(style=style):
+                result = self._lint(style)
+                codes = [f["code"] for f in result["findings"] if f["level"] == "error"]
+                self.assertIn("LAYOUT_OPTION", codes)
+                self.assertFalse(result["ok"])
+
+    def test_a_real_style_passes(self):
+        result = self._lint("chicago-author-date")
+        self.assertTrue(result["ok"], result["findings"])
+
     def test_titles_are_localised(self):
         self.assertIn("参考文献", bibliography_block(Path("r.bib"), "zh", None))
         self.assertIn("References", bibliography_block(Path("r.bib"), "en", None))

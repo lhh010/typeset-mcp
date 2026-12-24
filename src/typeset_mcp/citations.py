@@ -23,13 +23,22 @@ CITE_RE = re.compile(
     r"\[\s*(?:\\?\[)?\s*" + _AT + _KEY + r"\s*(?:;\s*" + _AT + _KEY + r"\s*)*\]"
 )
 BIB_BLOCK_RE = re.compile(r"(?m)^:::+\s*bibliography\s+(\S+)\s*(?:::+)?\s*$")
+# The styles Typst 0.15 has built in, each compiled here to confirm the name.
+# A name Typst does not know fails the whole document with "unknown style", so
+# nothing belongs on this list that has not been built. "numeric", "author-date"
+# and "chicago" were listed before and are not names Typst accepts.
 BIB_STYLES = (
-    "numeric",
-    "author-date",
+    "gb-7714-2015-numeric",
+    "gb-7714-2015-author-date",
     "ieee",
     "apa",
-    "chicago",
-    "gb-7714-2015-numeric",
+    "american-psychological-association",
+    "modern-language-association",
+    "chicago-author-date",
+    "chicago-notes",
+    "american-medical-association",
+    "american-chemical-society",
+    "elsevier-harvard",
 )
 
 BIB_PLACEHOLDER = "TYPESETMCPBIBPLACEHOLDER"
@@ -107,6 +116,11 @@ def _cite_call(keys, prefix="", suffix="") -> str:
     prefix/suffix parameters are accepted. Several keys therefore become
     adjacent cites, and the words around Pandoc's "[见 @x, 第 3 页]" are
     emitted as plain text next to the cite.
+
+    The locator words are not passed as Typst's supplement argument on
+    purpose. Whether a supplement is printed depends on the bibliography
+    style, and GB/T 7714, the default for Chinese documents, drops it: the
+    page number would vanish without any error. As plain text it always shows.
     """
     if not keys:
         return ""  # an empty cite would fail to compile

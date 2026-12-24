@@ -226,12 +226,37 @@ text inside screenshots, or a publisher's layout requirements.
 - **Math**: LaTeX math via mitex — `$\sum_{i=1}^n x_i$`, `$$E = mc^2$$`, \boxed, align, matrices
 - **Images**: PNG/JPG/GIF/WebP, absolute or relative paths, remote URLs (with SSRF sandbox), auto-constrained to page, auto-optimized (downsampled + JPEG when oversized)
 - **Footnotes**: `[^label]` renders as page-bottom notes
+- **Citations**: Pandoc's `[@key]` syntax with a `.bib` file, numbered by Typst so inserting a reference never breaks later ones. GB/T 7714 for Chinese documents and IEEE for English, or choose another built-in style
 - **Author notes**: `authorNotes` frontmatter key renders \\thanks-style footnotes on the cover
 - **Mermaid diagrams**: rendered via the mmdr package
 - **Multi-chapter books**: `typeset_project` joins chapters with one cover and outline
 - **Stylesheets**: custom `.typ` files injected after the theme
 - **Project config**: `typeset.yaml` for workspace-wide defaults
 - **SSRF protection**: remote image fetching runs through a network sandbox (scheme allowlist, private IP blocking, connection pinning, redirect validation)
+
+### Citations
+
+Cite with Pandoc's bracket syntax and point at a BibTeX file:
+
+```markdown
+TCP is specified in [@postel1981]; see also [@langley2004].
+
+::: bibliography refs.bib
+:::
+```
+
+The bibliography is generated where the block stands, titled "参考文献" in
+Chinese documents and "References" in English ones; `bibTitle` renames it.
+The default style is GB/T 7714 for `lang: zh` and IEEE otherwise. Set
+`bibStyle` to one of Typst's built-in styles to change it: `gb-7714-2015-numeric`,
+`gb-7714-2015-author-date`, `ieee`, `apa`, `chicago-author-date`, `chicago-notes`,
+`american-medical-association`, `american-chemical-society`,
+`american-psychological-association`, `modern-language-association` or
+`elsevier-harvard`. A name outside that list is a lint error, because Typst
+would reject the document.
+
+Several keys in one bracket, `[@a; @b]`, are printed as two numbers, `[1], [2]`.
+Typst 0.15 cites one work per call and cannot merge them.
 
 ## Guides
 

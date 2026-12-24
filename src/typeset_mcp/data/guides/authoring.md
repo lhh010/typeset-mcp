@@ -353,8 +353,20 @@ Both works [@postel1981; @langley2004] motivate this design.
 
 The bibliography is generated where the block stands, titled "参考文献"
 in Chinese documents and "References" in English ones. Set
-`bibStyle: ieee | apa | gb-7714-2015-numeric` in frontmatter to override
-the default (GB/T 7714 for zh, IEEE for en), and `bibTitle` to rename it.
+`bibStyle` in frontmatter to one of Typst's built-in styles to override the
+default (GB/T 7714 for zh, IEEE for en), and `bibTitle` to rename it.
+`numeric`, `author-date` and `chicago` are not style names Typst knows, so
+they fail validation; the alternatives are `gb-7714-2015-numeric`,
+`gb-7714-2015-author-date`, `ieee`, `apa`, `chicago-author-date`,
+`chicago-notes`, `american-medical-association`, `american-chemical-society`,
+`american-psychological-association`, `modern-language-association` and
+`elsevier-harvard`.
+
+- `[@a; @b]` prints as `[1], [2]`. Typst 0.15 cites one work per call, so
+  the numbers are not merged; write what you want the reader to see.
+- In `[见 @x, 第 3 页]` the words around the key are set as ordinary text,
+  before and after the number. That is deliberate: Typst's `supplement`
+  argument drops the page number under GB/T 7714, the default for Chinese.
 
 - `[text][1]` is a reference-style link, not a citation; only `@key` inside
   brackets cites.
