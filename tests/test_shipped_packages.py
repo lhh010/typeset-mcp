@@ -35,6 +35,25 @@ MATH = "$x^2 + y^2 = z^2$ and $\\mathcal{L}_{\\mathrm{recon}}$"
 DIAGRAM = FENCE + "mermaid" + NL + "graph LR; A --> B" + NL + FENCE
 
 
+def _end_tree(process):
+    """End a child and anything it started, on either platform."""
+    if sys.platform == "win32":
+        # taskkill /T walks the tree by parent id, which kill() alone does not.
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        import os
+        import signal
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 class ShippedPackagesTest(unittest.TestCase):
     def setUp(self):
         (REPO / ".tmp").mkdir(exist_ok=True)
@@ -43,23 +62,36 @@ class ShippedPackagesTest(unittest.TestCase):
         self.dir = Path(tmp.name)
 
     def _run(self, body):
-        """Run Python in a child process; None when it did not finish in time."""
+        """Run Python in a child process; None when it did not finish in time.
+
+        The output goes to a file, not a pipe. With a pipe, a grandchild that
+        inherits it keeps it open after the deadline has killed the child, and
+        subprocess then waits for the pipe to close instead of returning: a 90s
+        bound was measured to hang for over three minutes that way, and the macOS
+        job was cancelled at 903s twice. A file has nothing to hold open, and the
+        child leads its own process group so the whole tree is ended at once.
+        """
         child = NL.join([
             "import sys",
             "sys.path.insert(0, %r)" % str(REPO / "src"),
             "from pathlib import Path",
             "import typeset_mcp.engine as engine",
         ] + body)
-        try:
-            result = subprocess.run(
+        log = self.dir / "child.log"
+        group = {} if sys.platform == "win32" else {"start_new_session": True}
+        with open(log, "wb") as sink:
+            process = subprocess.Popen(
                 [sys.executable, "-X", "utf8", "-W", "ignore", "-c", child],
-                capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=DEADLINE,
+                stdout=sink, stderr=subprocess.STDOUT, **group,
             )
-        except subprocess.TimeoutExpired:
-            return None
-        self.assertEqual(0, result.returncode, (result.stdout + result.stderr)[-400:])
-        return result
+            try:
+                code = process.wait(timeout=DEADLINE)
+            except subprocess.TimeoutExpired:
+                _end_tree(process)
+                return None
+        output = log.read_text(encoding="utf-8", errors="replace")
+        self.assertEqual(0, code, output[-400:])
+        return output
 
     def test_both_packages_ship_with_their_licences(self):
         for spec in ["mitex/0.2.6", "mmdr/0.2.1"]:
