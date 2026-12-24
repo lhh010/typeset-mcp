@@ -132,6 +132,9 @@ document. `style: modern` adds a vector title slide to presentations,
 a page count, a slide progress bar, centred standalone images, and alternating
 table rows. Use `outline: false` to skip a report's contents page or
 `cover: minimal` to keep the title on the first body page.
+Set `runningHeader: true` to print the current chapter in the top margin of
+each body page, which a report longer than a few pages otherwise lacks. It is
+off by default, and the cover and contents page carry none.
 
 Reports default to `cover: A` (`formal`) regardless of body style.
 Select `B` (`technical`) for a diagram and metadata grid or `C` (`bold`)
