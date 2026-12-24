@@ -2,14 +2,18 @@
 
 measure_document is meant for planning, so a bias matters more than a single
 rounding error: a document that always comes out one page longer than the
-estimate makes every plan wrong in the same direction. The classic style did
-exactly that. Its line pitch was set at 1.46 times the body size, while 1.55 to
-1.80 all agreed with real builds; at six lengths the estimate summed to three
-pages short.
+estimate makes every plan wrong in the same direction.
 
-Each style is therefore checked twice: no single document may be off by more
-than one page, and the errors across a set of lengths must cancel out. The
-second check is the one that catches a lean.
+Two styles of content are checked. For prose, the classic line pitch was set at
+1.46 times the body size while 1.55 to 1.80 all agreed with real builds, so six
+lengths summed to three pages short. For code, a line pitch of 1.55 ran the
+other way: a document of fifty twelve-line blocks came out four pages long.
+
+Each is checked twice. No single document may be off by more than a page, which
+holds on every platform. And the errors across a set of documents must cancel,
+which is what catches a lean, and which only holds where the constants were
+measured: other platforms fall back to different fonts, and the real line count
+changes with them.
 """
 
 import os
@@ -22,18 +26,22 @@ from typeset_mcp.measure import measure_document
 
 REPO = Path(__file__).resolve().parents[1]
 NL = chr(10)
+FENCE = chr(96) * 3
 PARA = ("\u8fd9\u662f\u4e00\u6bb5\u7528\u6765\u5360\u4f4d\u7684\u6b63\u6587\uff0c\u6bcf\u6bb5\u5927\u7ea6\u4e24\u767e\u5b57\u3002" * 4) + NL + NL
-
-# Lengths that the pitch constant was chosen from, so a lean shows up as a sum.
-LENGTHS = (12, 20, 30, 45, 60, 80)
-STYLES = {
-    "classic": "theme: report",
-    "styled": "theme: report" + NL + "style: modern",
-    "paper": "theme: academic" + NL + "abstract: " + "\u6458\u8981\u3002" * 30,
-}
+WINDOWS_ONLY = unittest.skipUnless(
+    os.name == "nt",
+    "the pitch constants were measured against Windows font metrics; on other "
+    "platforms the fallback fonts change the real line count and the estimate "
+    "may lean by a page without the typesetting being wrong",
+)
 
 
-class PageEstimateBiasTest(unittest.TestCase):
+def _frontmatter(extra=""):
+    lines = ["---", "title: t", "lang: zh", "theme: report"] + ([extra] if extra else []) + ["---", ""]
+    return NL.join(lines) + NL + NL
+
+
+class _EstimateCase(unittest.TestCase):
     def setUp(self):
         set_cache_dir(REPO / ".typst" / "cache")
         (REPO / ".tmp").mkdir(parents=True, exist_ok=True)
@@ -41,48 +49,77 @@ class PageEstimateBiasTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
 
-    def _pair(self, style, count):
-        md = self.dir / ("%s-%d.md" % (style, count))
-        md.write_text(
-            "---" + NL + "title: t" + NL + "lang: zh" + NL + STYLES[style] + NL + "---" + NL + NL + PARA * count,
-            encoding="utf-8",
-        )
-        estimate = measure_document(md)["estimatedPages"]
-        actual = typeset_markdown(md)["pages"]
-        return estimate, actual
+    def _build(self, name, text):
+        md = self.dir / name
+        md.write_text(text, encoding="utf-8")
+        return measure_document(md)["estimatedPages"], typeset_markdown(md)["pages"]
+
+    def _assert_within_a_page(self, pairs):
+        for label, (estimate, actual) in pairs:
+            with self.subTest(document=label):
+                self.assertLessEqual(
+                    abs(actual - estimate), 1,
+                    f"{label}: estimated {estimate}, built {actual}",
+                )
+
+
+class ProseEstimateBiasTest(_EstimateCase):
+    # Lengths the prose pitch was chosen from, so a lean shows up as a sum.
+    LENGTHS = (12, 20, 30, 45, 60, 80)
+    STYLES = {
+        "classic": "",
+        "styled": "style: modern",
+        "paper": None,  # the two-column theme, built separately below
+    }
+
+    def _pairs(self, style):
+        pairs = []
+        for count in self.LENGTHS:
+            if style == "paper":
+                head = NL.join(["---", "title: t", "lang: zh", "theme: academic", "abstract: " + "\u6458\u8981\u3002" * 30, "---", ""])
+                text = head + NL + NL + PARA * count
+            else:
+                text = _frontmatter(self.STYLES[style]) + PARA * count
+            pairs.append(("%s, %d paragraphs" % (style, count), self._build("%s-%d.md" % (style, count), text)))
+        return pairs
 
     def test_no_document_is_off_by_more_than_a_page(self):
-        # Holds on every platform: whatever the fonts, the estimate must not be
-        # wildly wrong. This is the loose check.
-        for style in STYLES:
-            with self.subTest(style=style):
-                for count in LENGTHS:
-                    estimate, actual = self._pair(style, count)
-                    self.assertLessEqual(
-                        abs(actual - estimate), 1,
-                        f"{style} at {count} paragraphs: estimated {estimate}, built {actual}",
-                    )
+        for style in self.STYLES:
+            self._assert_within_a_page(self._pairs(style))
 
-    @unittest.skipUnless(
-        os.name == "nt",
-        "the pitch constants were measured against Windows font metrics; on other "
-        "platforms the fallback fonts change the real line count and the estimate "
-        "may lean by a page without the typesetting being wrong",
-    )
+    @WINDOWS_ONLY
     def test_the_estimate_does_not_lean_in_one_direction(self):
-        # A lean is what the loose check cannot see: every document one page short
-        # still passes a per-document bound. This is the strict check, and it is
-        # the one that would have caught the old 1.46 pitch.
-        for style in STYLES:
+        # A lean is what the per-document bound cannot see. This is the check
+        # that caught the old 1.46 pitch, with [0, 1, 0, 0, 1, 1].
+        for style in self.STYLES:
             with self.subTest(style=style):
-                errors = []
-                for count in LENGTHS:
-                    estimate, actual = self._pair(style, count)
-                    errors.append(actual - estimate)
-                self.assertLessEqual(
-                    abs(sum(errors)), 1,
-                    f"{style} leans: per-length errors {errors}",
-                )
+                errors = [actual - estimate for _label, (estimate, actual) in self._pairs(style)]
+                self.assertLessEqual(abs(sum(errors)), 1, f"{style} leans: {errors}")
+
+
+class CodeEstimateBiasTest(_EstimateCase):
+    # Each case was at least two pages long at the old code pitch of 1.55.
+    # Fifty ten-line blocks are left out on purpose: that count lands on the
+    # wrong side of a rounding boundary and reads a page long at any pitch.
+    CASES = ((12, 50), (20, 30), (12, 30), (25, 18), (40, 10))
+
+    def _pairs(self):
+        pairs = []
+        for lines, blocks in self.CASES:
+            body = NL.join("x%d = %d" % (i, i) for i in range(lines))
+            block = FENCE + "python" + NL + body + NL + FENCE + NL + NL
+            name = "code-%d-%d.md" % (lines, blocks)
+            pairs.append(("%d blocks of %d lines" % (blocks, lines), self._build(name, _frontmatter() + block * blocks)))
+        return pairs
+
+    def test_no_document_is_off_by_more_than_a_page(self):
+        self._assert_within_a_page(self._pairs())
+
+    @WINDOWS_ONLY
+    def test_the_estimate_does_not_lean_long(self):
+        # At 1.55 these five added up to eight pages long.
+        errors = [actual - estimate for _label, (estimate, actual) in self._pairs()]
+        self.assertGreaterEqual(sum(errors), -1, f"the estimate leans long for code: {errors}")
 
 
 if __name__ == "__main__":

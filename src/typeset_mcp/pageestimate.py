@@ -191,6 +191,13 @@ def _diagram(code, height):
 # page short at 100 paragraphs. The two-column theme is accurate only near 1.22.
 LINE_PITCH = {"paper": 1.22, "styled": 1.48, "classic": 1.62}
 PAR_GAP = {"paper": .5, "styled": .68, "classic": 1.2}
+# Line pitch inside a code block, as a multiple of the code size. Measured like
+# the others: at 1.55 a document of thirty twelve-line blocks came out two pages
+# long, and at 1.30 and 1.40 the long blocks matched the built page count. 1.40
+# is the top of that range, which keeps a document of few long blocks from
+# swinging a page the other way. Short blocks are governed by their padding, not
+# this pitch, and are left as they are.
+CODE_LINE_PITCH = 1.40
 
 
 def estimate_pages(doc, settings, geo, plans, images, table_lines):
@@ -330,7 +337,7 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
             flow.put(_diagram(node.code, height), gap=gap)
         elif isinstance(node, ast.CodeBlock):
             count = len(node.code.splitlines())
-            step = geo["codeSizePt"] * 1.55
+            step = geo["codeSizePt"] * CODE_LINE_PITCH
             if count > 12:
                 flow.put(12, gap=gap)
                 flow.lines(count, step)
