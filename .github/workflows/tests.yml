@@ -80,9 +80,8 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
 
-      - name: Test summary
-        # Always: this is the record that explains a cancelled run.
       - name: Upload the test progress
+        # Always, even after a cancellation: this is the record that explains it.
         if: always()
         uses: actions/upload-artifact@v4
         with:
