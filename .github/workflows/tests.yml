@@ -69,10 +69,26 @@ jobs:
         # A run takes one to two minutes. One that is still going after eight is
         # not slow but stuck, and is stopped so that it shows as cancelled rather
         # than holding the job for GitHub's fifteen-minute default.
+        #
+        # macOS has been stuck this way several times, intermittently, and a
+        # cancelled job keeps no log. So the run reports its own progress where
+        # it survives cancellation: faulthandler dumps every thread's stack after
+        # five minutes, into the step summary, and each test's result is appended
+        # there as it finishes. The last test named is the one to look at.
         timeout-minutes: 8
-        run: python -X utf8 -m unittest discover -s tests -v 2>&1
+        run: python -X utf8 tests/_suite.py
         env:
           PYTHONIOENCODING: utf-8
+
+      - name: Test summary
+        # Always: this is the record that explains a cancelled run.
+      - name: Upload the test progress
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-progress-${{ matrix.os }}-${{ matrix.python }}
+          path: .tmp/suite-progress.txt
+          if-no-files-found: warn
 
       - name: Test summary
         if: always()
