@@ -183,14 +183,21 @@ def _diagram(code, height):
     return min(height, 180)
 
 
-# Line pitch and paragraph gap, as multiples of the body size. Measured against
-# real builds rather than read off the preamble: the estimate only has to land on
-# the right page, and a test holds each style within one page of the compiled PDF.
-# Each value sits in the middle of the range that matched real builds: for the
-# classic style, 1.55 to 1.80 all agreed on every length tried, and 1.46 was one
-# page short at 100 paragraphs. The two-column theme is accurate only near 1.22.
-LINE_PITCH = {"paper": 1.22, "styled": 1.48, "classic": 1.62}
-PAR_GAP = {"paper": .5, "styled": .68, "classic": 1.2}
+# Line pitch and block gap, as multiples of the body size, taken from what the
+# preamble asks Typst for and then checked against sixteen real documents.
+#
+# The font supplies about 0.756em of line and the classic style adds 0.8em of
+# leading, so a line is 1.556em; measured through the real pipeline it is 16.34pt
+# at 10.5pt. Between two blocks the built PDF shows 27pt, which leaves a gap of
+# 10.7pt, about one em.
+#
+# The old 1.62 and 1.2 charged 29.6pt for a one-line block against a real 27, and
+# the difference accumulated: on a real command index of 819 single-line blocks
+# the estimate was 113 pages against 107 built. On sixteen real documents these
+# values bring the total error from sixteen pages long to two, with no document
+# more than two pages out.
+LINE_PITCH = {"paper": 1.22, "styled": 1.48, "classic": 1.556}
+PAR_GAP = {"paper": .5, "styled": .68, "classic": 1.0}
 # Line pitch inside a code block, as a multiple of the code size. Measured like
 # the others: at 1.55 a document of thirty twelve-line blocks came out two pages
 # long, and at 1.30 and 1.40 the long blocks matched the built page count. 1.40

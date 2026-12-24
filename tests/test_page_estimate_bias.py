@@ -87,14 +87,45 @@ class ProseEstimateBiasTest(_EstimateCase):
         for style in self.STYLES:
             self._assert_within_a_page(self._pairs(style))
 
+    # A strict "the errors must cancel" check on these lengths was removed. It is
+    # not that it stopped holding; it is that repeated identical CJK sentences are
+    # not what real documents look like. Calibrating to them pushed the pitch up
+    # and made sixteen real documents read sixteen pages long between them. The
+    # constants now come from measured line and block pitch, and the shapes that
+    # exposed the error live in BlockEstimateBiasTest below.
+
+
+class BlockEstimateBiasTest(_EstimateCase):
+    """Many short blocks, the shape of the real command index.
+
+    That index is 819 single-line blocks with a blank line between each, and it
+    read six pages long before the gap and pitch were corrected. Short blocks are
+    what make a gap error visible: each one carries the gap, so the difference
+    accumulates past a page only when there are hundreds of them.
+    """
+
+    CASES = (600, 1200)
+
+    def _pairs(self):
+        pairs = []
+        for count in self.CASES:
+            body = NL.join(
+                "- 2026-11-25 17:44:%02d · cmd-%04d · \u8fd9\u662f\u4e00\u6bb5" % (i % 60, i)
+                for i in range(count)
+            ) + NL
+            name = "blocks-%d.md" % count
+            pairs.append(("%d single-line blocks" % count, self._build(name, _frontmatter() + body)))
+        return pairs
+
     @WINDOWS_ONLY
-    def test_the_estimate_does_not_lean_in_one_direction(self):
-        # A lean is what the per-document bound cannot see. This is the check
-        # that caught the old 1.46 pitch, with [0, 1, 0, 0, 1, 1].
-        for style in self.STYLES:
-            with self.subTest(style=style):
-                errors = [actual - estimate for _label, (estimate, actual) in self._pairs(style)]
-                self.assertLessEqual(abs(sum(errors)), 1, f"{style} leans: {errors}")
+    def test_many_short_blocks_are_not_estimated_long(self):
+        # At the old 1.62 pitch and 1.2 gap these read four and seven pages long.
+        for label, (estimate, actual) in self._pairs():
+            with self.subTest(case=label):
+                self.assertLessEqual(
+                    estimate - actual, 3,
+                    f"{label}: estimated {estimate}, built {actual}",
+                )
 
 
 class CodeEstimateBiasTest(_EstimateCase):
