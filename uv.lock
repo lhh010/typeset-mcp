@@ -934,12 +934,12 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "mcp", specifier = ">=2.3,<3" },
-    { name = "md2typst", specifier = ">=0.3.7" },
+    { name = "md2typst", specifier = ">=0.3.7,<0.4" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pypdf", specifier = ">=7.2.0" },
     { name = "pypdfium2", specifier = ">=5.15.2" },
     { name = "pyyaml", specifier = ">=6" },
-    { name = "typst", specifier = ">=0.15.2" },
+    { name = "typst", specifier = ">=0.15.2,<0.16" },
 ]
 
 [[package]]
