@@ -22,10 +22,22 @@ class _Flow:
     columns: int
     slot: int = 0
     used: float = 0
+    total: float = 0
 
     def advance(self, *, page=False):
         if self.used:
             self.slot += self.columns - self.slot % self.columns if page else 1
+            self.used = 0
+
+    def skip_pages(self, count):
+        """Reserve whole pages, as a block that filled them would.
+
+        `advance` does nothing when nothing has been placed yet, which is right
+        for a page break in the text but wrong for a container that occupies
+        pages of its own from the start.
+        """
+        if count:
+            self.slot += count
             self.used = 0
 
     def put(self, height, *, gap=0, keep=0, repeat=0):
@@ -33,7 +45,12 @@ class _Flow:
         if self.used and self.used + gap + min(self.height, height + keep) > self.height:
             self.advance()
             self.used = repeat
-        self.used += height + (gap if self.used and not repeat else 0)
+        step = height + (gap if self.used and not repeat else 0)
+        self.used += step
+        # `used` restarts at every page break, so it cannot say how tall a run of
+        # blocks was. `total` can, which is what a columns container needs: the
+        # height of one column, whatever pages it spans.
+        self.total += step
         if self.used > self.height:
             # A block taller than a column must flow. An exact fit stays put.
             extra = math.ceil(self.used / self.height) - 1
@@ -49,6 +66,7 @@ class _Flow:
                 room = int(self.height / step)
             take = min(count, room)
             self.used += take * step
+            self.total += take * step
             count -= take
 
 
@@ -84,16 +102,70 @@ def _lines(text, width, size, latin=1.0):
     return sum(max(1, math.ceil(_width(part, size, latin) / width)) for part in text.split("\n"))
 
 
-def _blocks(children, width):
+@dataclass
+class _Columns:
+    """The blocks between `::: columns` and `:::`.
+
+    The fences are plain paragraphs to the parser, so the estimator reads them
+    as text and stacks both columns one under the other. The typesetter puts
+    them side by side and the container is only as tall as the taller one.
+    `left` and `right` hold the two sides; with a `column-break` the split is
+    fixed and the height is the larger side, without one the text flows and it
+    is half the total.
+    """
+
+    left: list
+    right: list
+    flowing: bool
+
+
+def _is_fence(node, name) -> bool:
+    text = _inline(node).strip()
+    if not text.startswith(":::") or isinstance(node, (ast.Table, ast.CodeBlock)):
+        return False
+    return text.strip(":").strip() == name
+
+
+def _group_columns(nodes, width, in_list):
+    """Fold the nodes of each columns container into one _Columns."""
+    out = []
+    i = 0
+    while i < len(nodes):
+        node = nodes[i]
+        if isinstance(node, ast.Paragraph) and _is_fence(node, "columns"):
+            left, right = [], []
+            current = left
+            i += 1
+            while i < len(nodes):
+                inner = nodes[i]
+                if isinstance(inner, ast.Paragraph) and _is_fence(inner, "column-break"):
+                    current = right
+                elif isinstance(inner, ast.Paragraph) and _is_fence(inner, ""):
+                    i += 1
+                    break
+                else:
+                    current.append(inner)
+                i += 1
+            out.append(_Columns(list(_blocks(left, width, in_list)),
+                                list(_blocks(right, width, in_list)), not right))
+            continue
+        out.append(node)
+        i += 1
+    return out
+
+
+def _blocks(children, width, in_list=False):
     """Keep tables, figures and fenced code inside list items and quotes."""
-    for node in children:
-        if isinstance(node, ast.List):
+    for node in _group_columns(children, width, in_list):
+        if isinstance(node, _Columns):
+            yield node, width, in_list
+        elif isinstance(node, ast.List):
             for item in node.items:
-                yield from _blocks(item.children, max(36, width - 18))
+                yield from _blocks(item.children, max(36, width - 18), in_list)
         elif isinstance(node, ast.BlockQuote):
-            yield from _blocks(node.children, max(36, width - 24))
+            yield from _blocks(node.children, max(36, width - 24), in_list)
         else:
-            yield node, width
+            yield node, width, in_list
 
 
 def _images(node):
@@ -266,14 +338,14 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
     # and .48em in the styled CJK families, against .416em in _width.
     latin = 1.15 if styled else .96
 
-    def prose(text, room):
+    def prose(text, room, flow, block_gap):
         if text.strip():
             # Narrow columns lose space at line ends when a word moves
             # intact to the next line. Allow approximately one em.
             if paper and re.search(r"[a-zA-Z] [a-zA-Z]", text):
                 room -= min(size, room * .04)
             lines = _lines(text.strip(), room, size, latin)
-            flow.put(.72 * size, gap=gap, keep=leading if lines > 1 else 0)
+            flow.put(.72 * size, gap=block_gap, keep=leading if lines > 1 else 0)
             flow.lines(lines - 1, leading)
 
     breaks = page_breaks(doc)
@@ -281,23 +353,64 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
     manual = 0
     slides = 0
     tables = []
-    for node, room in _blocks(children, width):
+    def place(node, room, flow, *, counted=True):
+        """Put one block into the given flow and return its height there.
+
+        The page breaks, the slide count and the table report belong to the
+        document as a whole, so they are skipped when this is used to measure
+        the inside of a columns container.
+        """
+        nonlocal pending, slides, manual
         if id(node) in breaks:
-            pending = bool(flow.used or slides)
-            continue
-        if pending:
+            pending = bool(flow.used or slides) if counted else False
+            return 0.0
+        if counted and pending:
             manual += 1
             flow.advance(page=True)
         if isinstance(node, ast.Table):
-            info = {"line": next(table_lines, None)}
+            # The height is needed whoever asks; only the report entry belongs to
+            # the document as a whole, so a table inside a columns container is
+            # measured but not listed twice.
+            info = {"line": next(table_lines, None) if counted else None}
             rows = _table(node, records, room, height, styled, theme, info)
-            tables.append(info)
+            if counted:
+                tables.append(info)
         if theme == "beamer":
             if not slides or pending or (isinstance(node, ast.Heading) and node.level <= 2):
                 slides += 1
             pending = False
-            continue
+            return 0.0
         pending = False
+        before = flow.total
+        if isinstance(node, _Columns):
+            # Both kinds are measured the same way: the blocks of each side are
+            # placed into a flow of their own, at half the width. A side is
+            # narrower than the page, so its text wraps more; that is real and
+            # is not divided back out.
+            side_room = max(36, (room - 18) // 2)
+
+            def side(blocks, capacity):
+                probe = _Flow(capacity, 1)
+                for inner, _r, _in_list in blocks:
+                    place(inner, side_room, probe, counted=False)
+                return probe.slot, probe.used
+
+            if not node.flowing:
+                # With a column-break the split is fixed and the two sides are
+                # side by side: the container is as tall as the taller side.
+                left, right = side(node.left, flow.height), side(node.right, flow.height)
+                pages, used = max(left, right)
+            else:
+                # Without one the text flows from the left column into the
+                # right and on to the next page. The probe is given a double
+                # capacity so that its page count is the container's, and what
+                # is left on the last page fills its left column first, then
+                # the right, so it covers half as much of the page as it is tall.
+                pages, used = side(node.left, 2 * flow.height)
+                used /= 2
+            flow.skip_pages(pages)
+            flow.put(used, gap=gap if not pages else 0)
+            return flow.total - before
         group = plans.get(id(node))
         if group and group[0][0].panel is not None:
             for row in group:
@@ -311,7 +424,7 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
             if MIN_FIT * h <= remaining < h:
                 h = remaining
             flow.put(h + label, gap=gap)
-            continue
+            return flow.total - before
         if group:
             captions = sum(map(len, group)) > 1
             for row in group:
@@ -353,7 +466,7 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
         elif isinstance(node, ast.MathBlock):
             flow.put(28, gap=gap)
         else:
-            prose(_inline(node), room)
+            prose(_inline(node), room, flow, gap)
             for img in _images(node):
                 record = records.get(id(img), {})
                 if single and id(img) in pictures:
@@ -362,6 +475,10 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
                     w, h = _image_size(img, record, room, height, size)
                     record.update(fitWidthPt=round(w, 2), fitHeightPt=round(h, 2))
                 flow.put(h, gap=gap)
+        return flow.total - before
+
+    for node, room, _in_list in _blocks(children, width):
+        place(node, room, flow)
     if theme == "beamer":
         return max(1, int(bool(title)) + slides), manual, tables
     return front + flow.slot // flow.columns + 1, manual, tables

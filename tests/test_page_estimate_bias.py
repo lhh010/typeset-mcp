@@ -128,6 +128,52 @@ class BlockEstimateBiasTest(_EstimateCase):
                 )
 
 
+class ColumnsEstimateTest(_EstimateCase):
+    """Content side by side is not content one under the other.
+
+    The fences of a `::: columns` container are plain paragraphs to the
+    parser, so the estimate used to stack both sides and read long: two long
+    tables side by side were counted as two pages and built one. With a
+    column-break the container is as tall as its taller side; without one the
+    text flows from the left column into the right and on to the next page.
+    """
+
+    def _table(self, rows):
+        lines = ["| A | B |", "|---|---|"]
+        lines += ["| \u8fd9\u662f\u4e00\u6bb5 | %d |" % i for i in range(rows)]
+        return NL.join(lines)
+
+    def _pair(self, name, body):
+        return self._build(name + ".md", _frontmatter() + body + NL)
+
+    @WINDOWS_ONLY
+    def test_a_fixed_split_is_as_tall_as_its_taller_side(self):
+        # Twenty rows is enough for the two arrangements to differ by a page:
+        # stacked they take four, side by side three.
+        table = self._table(20)
+        stacked = self._pair("stacked", table + NL + NL + table)
+        side = self._pair("side", "::: columns" + NL + NL + table + NL + NL
+                          + "::: column-break" + NL + NL + table + NL + ":::")
+        self.assertEqual(stacked[1], 4, "the fixture should take four pages stacked")
+        self.assertEqual(side[1], 3, "the fixture should take three side by side")
+        # Exact, not within a page: stacking the two sides is off by exactly
+        # one, so a one-page tolerance would let the bug through.
+        self.assertEqual(side[0], side[1],
+                         f"side by side: estimated {side[0]}, built {side[1]}")
+
+    @WINDOWS_ONLY
+    def test_flowing_columns_keep_the_page_count(self):
+        # Short content is one page; longer content flows on to the next.
+        for count in (8, 24, 48, 64):
+            with self.subTest(paragraphs=count):
+                body = NL.join("\u8fd9\u662f\u4e00\u6bb5\u5360\u4f4d\u7684\u6b63\u6587" * 6 + " %d" % i
+                               for i in range(count))
+                estimate, actual = self._pair("flow-%d" % count,
+                                              "::: columns" + NL + NL + body + NL + ":::")
+                self.assertEqual(estimate, actual,
+                                 f"{count} paragraphs: estimated {estimate}, built {actual}")
+
+
 class CodeEstimateBiasTest(_EstimateCase):
     # Each case was at least two pages long at the old code pitch of 1.55.
     # Fifty ten-line blocks are left out on purpose: that count lands on the
