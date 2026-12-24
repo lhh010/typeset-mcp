@@ -599,6 +599,9 @@ def audit_pdf(path: Path) -> dict:
                 )
             )
 
+        # yTop is the distance from the top of the page, so the bottom-most line
+        # is the largest one. (The name says "lowest" for its position on the
+        # page, which is the largest value.)
         lowest_y_top = max(run["yTop"] for run in runs)
         overflow_samples: list[str] = []
         for run in runs:
@@ -621,6 +624,12 @@ def audit_pdf(path: Path) -> dict:
                 and run["size"] >= body_size * HEADING_FACTOR
                 and run["yTop"] == lowest_y_top
                 and run["yTop"] > height * (1 - ORPHAN_ZONE)
+                # The page number sits on that same bottom line and is set in the
+                # body size. In a code-heavy document the body size is the size of
+                # the code, so ordinary text and the folio both clear the heading
+                # threshold: a real contest-notes file had every page flagged.
+                # A heading is words, not a bare number.
+                and not re.fullmatch(r"[\s\d\W]+", run["text"])
             ):
                 findings.append(
                     PdfFinding(

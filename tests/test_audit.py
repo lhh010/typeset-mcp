@@ -106,6 +106,26 @@ class ContrastAndGeometryTest(unittest.TestCase):
             compile_pdf(typ, pdf)
             return audit_pdf(pdf)
 
+    def test_page_numbers_are_not_orphan_headings(self):
+        # A code-heavy document takes its body size from the code (9pt), so the
+        # 10.5pt page number clears the heading threshold. It sits on the bottom
+        # line of every page, so every page was reported as ending in an orphan
+        # heading: a real 25-page contest-notes file lost 15 points to 25 of
+        # them, none of which existed.
+        fence = "```" + "cpp" + chr(10)
+        blocks = "".join(fence + "int value_%d = %d;" % (i, i) + chr(10) + "```" + chr(10) + chr(10)
+                         for i in range(120))
+        with scratch() as tmp:
+            md = tmp / "code.md"
+            md.write_text(
+                "---" + chr(10) + "title: t" + chr(10) + "lang: zh" + chr(10) + "theme: minimal" + chr(10)
+                + "---" + chr(10) + chr(10) + blocks,
+                encoding="utf-8",
+            )
+            report = audit_pdf(Path(typeset_markdown(md)["output"]))
+        self.assertGreaterEqual(report["metrics"]["pages"], 5, "the fixture should span pages")
+        self.assertNotIn("ORPHAN_HEADING", report["counts"], report["counts"])
+
     def test_low_contrast_on_white(self):
         report = self._audit_source(GRAY_ON_WHITE, "gray.typ")
         self.assertIn("LOW_CONTRAST", report["counts"], report["counts"])
