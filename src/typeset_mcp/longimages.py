@@ -12,10 +12,17 @@ from PIL import Image
 
 from .errors import TypesetError
 
-# Share of the body height one piece may use. The rest is left for the caption
-# line under each piece; a piece is drawn unbreakable, so a value too close to
-# 1 pushes the whole piece to the next page and wastes more than it saves.
-STRIP_BUDGET = .88
+# Share of the body height that decides how many pieces a capture is cut into.
+# The rest is left for the caption line under each piece; a piece is drawn
+# unbreakable, so a value too close to 1 pushes the whole piece to the next page
+# and wastes more than it saves.
+#
+# The piece count rounds up, so the value matters most just past a boundary. A
+# capture needing 6.06 pieces at 88% was cut into seven, each a ninth shorter,
+# and the document gained a page; at 90% six pieces carry it. Measured across
+# twelve capture sizes, 90% was never worse than 88% and saved a page in that one
+# case, and 90% through 96% all gave the same result.
+STRIP_BUDGET = .90
 
 
 @dataclass(frozen=True)

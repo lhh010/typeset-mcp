@@ -116,6 +116,30 @@ class LongImageTest(unittest.TestCase):
             f"{plan.count} pieces leave {unused:.0f}pt unused, more than one page",
         )
 
+    def test_a_capture_just_over_a_piece_boundary_is_not_cut_into_an_extra_piece(self):
+        # The piece count rounds up, so a capture needing 6.06 pieces used to be
+        # cut into seven, each a ninth shorter, and the document gained a page.
+        # Counting against 90% of the body height lets six pieces carry it. At
+        # 88% the same capture took seven; measured across twelve capture sizes,
+        # the higher value was never worse and saved a page here.
+        narrow = self.root / "narrow.png"
+        with Image.new("RGB", (700, 5549), "white") as image:
+            draw = ImageDraw.Draw(image)
+            for y in range(0, 5549, 20):
+                draw.rectangle((10, y, 640, y + 10), fill=(y % 251, 40, 50))
+            image.save(narrow)
+        plan = plan_strips(narrow, 700 * .75, 5549 * .75, 471, 700)
+        self.assertIsNotNone(plan)
+        # Assert the outcome, not a formula over the module's own constant: a
+        # formula would move with the constant and could never fail. This
+        # capture is 3734pt tall, 6.06 pieces at 88% and 5.93 at 90%.
+        self.assertEqual(plan.count, 6)
+        self.assertLessEqual(
+            plan.height / plan.count,
+            700 * .96,
+            "an even piece would not fit the page with its caption",
+        )
+
     def test_pagebreak_is_weak_and_literal_in_examples(self):
         marker = "\n\n::: pagebreak\n\n"
         self.write(body=marker + "One" + marker * 2 + "Two" + marker)
