@@ -1,8 +1,13 @@
-"""Run the test suite so that a hang leaves evidence behind.
+"""Run the test suite so that a real hang leaves evidence behind.
 
-macOS has been stuck intermittently: the same commit finishes in about 70s or
-is cancelled at 900s. A cancelled job keeps neither its log nor its step list,
-so nothing showed where it stopped. This runner makes the run describe itself.
+A job that is cancelled while it runs keeps neither its log nor its step list,
+so a stuck test would show nothing. This runner makes the run describe itself,
+so that the next genuine hang is found from evidence instead of guessed at.
+
+It is not for the macOS jobs cancelled at about 900s. Those never start: no
+step has run and the annotation says the job was not acquired by a runner,
+because GitHub is short of macOS runners. Every job that did get a runner has
+finished within 100 seconds.
 
 Two records survive a cancelled job:
 
