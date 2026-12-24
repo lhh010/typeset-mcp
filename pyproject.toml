@@ -34,10 +34,14 @@ classifiers = [
 ]
 dependencies = [
     "mcp>=2.3,<3",
-    "md2typst>=0.3.7",
+    # The converter writes Typst for 0.15, and the two packages shipped for
+    # math and Mermaid are built against it. A new minor of either dependency
+    # can change what compiles, so both are held to the line that was tested;
+    # 0.14 to 0.15 was itself a breaking minor.
+    "md2typst>=0.3.7,<0.4",
     "pyyaml>=6",
     "pypdf>=7.2.0",
-    "typst>=0.15.2",
+    "typst>=0.15.2,<0.16",
     "pypdfium2>=5.15.2",
     "pillow>=13.0.0",
 ]
