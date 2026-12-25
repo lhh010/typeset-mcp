@@ -301,7 +301,6 @@ def _variant(theme, style):
 #show heading.where(level: 1): set text(fill: ts-accent)
 #show heading.where(level: 2): set text(fill: rgb("#342F2A"))
 #show heading.where(level: 3): set text(style: "italic")
-#show raw.where(block: true): set block(fill: rgb("#F7F4EF"), radius: 0pt)
 #set table(fill: (x,y) => if y == 0 { rgb("#F5EEE4") })
 """
     elif style == "mono":
@@ -404,7 +403,7 @@ def _build_theme_preamble(
 #set heading({heading_rule})
 #show heading.where(level: 1): set text(size: 13pt, weight: 700, fill: rgb("{primary}"))
 #show heading.where(level: 2): set text(size: 12pt, weight: 600, fill: luma(60))
-#show raw.where(block: true): set block(fill: rgb("{bg}"), inset: 8pt, radius: 4pt, width: 100%)
+#show raw.where(block: true): set block(fill: white, stroke: 0.6pt + rgb("{bg}").darken(35%), inset: 8pt, radius: 4pt, width: 100%)
 #show raw.where(block: true): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei"), size: 9pt)
 #show raw.where(block: false): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei")){footer_block}
 {header}"""
@@ -418,7 +417,7 @@ def _build_theme_preamble(
 #show heading.where(level: 2): set text(size: 26pt, weight: 700, fill: rgb("{primary}"))
 #show heading.where(level: 1): it => {{ pagebreak(weak: true); it }}
 #show heading.where(level: 2): it => {{ pagebreak(weak: true); it }}
-#show raw.where(block: true): set block(fill: rgb("{bg}"), inset: 10pt, radius: 4pt, width: 100%)
+#show raw.where(block: true): set block(fill: white, stroke: 0.6pt + rgb("{bg}").darken(35%), inset: 10pt, radius: 4pt, width: 100%)
 #show raw.where(block: true): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei"), size: 13pt)
 #show raw.where(block: false): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei")){footer_block}
 """
@@ -428,7 +427,7 @@ def _build_theme_preamble(
 #set par(justify: true, leading: 0.8em)
 #set heading({heading_rule})
 #show heading.where(level: 1): set text(fill: rgb("{primary}"))
-#show raw.where(block: true): set block(fill: rgb("{bg}"), inset: 8pt, radius: 4pt, width: 100%)
+#show raw.where(block: true): set block(fill: white, stroke: 0.6pt + rgb("{bg}").darken(35%), inset: 8pt, radius: 4pt, width: 100%)
 #show raw.where(block: true): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei"), size: 9pt)
 #show raw.where(block: false): set text(font: ("Consolas", "Menlo", "Liberation Mono", "DejaVu Sans Mono", "Noto Sans CJK SC", "Microsoft YaHei")){footer_block}
 """
@@ -536,7 +535,7 @@ def _modern_style_block(theme: str, accent: str, font_family: str, heading_rule:
 #show figure.caption: set text(size: {13 if slide else 9}pt, fill: ts-muted)
 #show figure.caption: set align(left)
 #show figure: set block(above: 1em, below: 1.2em)
-#show raw.where(block: true): set block(fill: rgb("#F2F5F8"), inset: 10pt, radius: 3pt, width: 100%)
+#show raw.where(block: true): set block(fill: white, stroke: 0.6pt + ts-rule, inset: 10pt, radius: 3pt, width: 100%)
 #show raw.where(block: true): set text(font: {mono_font}, size: {code}pt)
 // Move short listings together. Long listings still flow across pages.
 #show raw.where(block: true): it => {{

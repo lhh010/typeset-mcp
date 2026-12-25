@@ -136,6 +136,41 @@ class ContrastAndGeometryTest(unittest.TestCase):
         unreadable = self._audit_source(_dark_source("#777777"), "dark777.typ")
         self.assertIn("LOW_CONTRAST", unreadable["counts"], unreadable["counts"])
 
+    def test_aligned_code_is_not_read_as_a_table(self):
+        # "int value_1 = 1;" repeats its token positions line after line, which is
+        # exactly the shape the table heuristic looks for. A real 25-page
+        # contest-notes file was reported as one long two-column table that
+        # continued across pages. Code is monospaced and a table's cells are not.
+        fence = "```" + "cpp" + chr(10)
+        body = "".join(fence + "int value_%d = %d;" % (i, i) + chr(10) + "```" + chr(10) + chr(10)
+                       for i in range(20))
+        with scratch() as tmp:
+            md = tmp / "code.md"
+            md.write_text(
+                "---" + chr(10) + "title: t" + chr(10) + "theme: minimal" + chr(10) + "---" + chr(10) + chr(10) + body,
+                encoding="utf-8",
+            )
+            report = audit_pdf(Path(typeset_markdown(md)["output"]))
+        geometry = report["metrics"].get("tableGeometry") or []
+        tables = [table for page in geometry for table in page.get("tables", [])]
+        self.assertEqual(tables, [], f"code read as {len(tables)} table(s)")
+
+    def test_a_real_table_is_still_measured(self):
+        # The monospace and row-count guards must not hide an actual table.
+        rows = "".join("| a%d | b%d | c%d |" % (i, i, i) + chr(10) for i in range(12))
+        with scratch() as tmp:
+            md = tmp / "table.md"
+            md.write_text(
+                "---" + chr(10) + "title: t" + chr(10) + "theme: minimal" + chr(10) + "---" + chr(10) + chr(10)
+                + "| A | B | C |" + chr(10) + "|---|---|---|" + chr(10) + rows,
+                encoding="utf-8",
+            )
+            report = audit_pdf(Path(typeset_markdown(md)["output"]))
+        geometry = report["metrics"].get("tableGeometry") or []
+        tables = [table for page in geometry for table in page.get("tables", [])]
+        self.assertTrue(tables, "a real table was not measured")
+        self.assertGreaterEqual(tables[0]["rows"], 10)
+
     def test_wide_table_flags_beyond_text_area(self):
         report = self._audit_source(WIDE_TABLE_SOURCE, "widetable.typ")
         self.assertIn("TABLE_BEYOND_TEXT_AREA", report["counts"], report["counts"])

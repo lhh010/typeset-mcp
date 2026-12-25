@@ -154,12 +154,18 @@ def _page_walk(page) -> dict:
 
     def visitor(text, cm, tm, font_dict, font_size):
         if text and text.strip():
+            base = ""
+            if isinstance(font_dict, dict):
+                name = font_dict.get("/BaseFont")
+                if name is not None:
+                    base = str(name)
             items.append(
                 {
                     "text": text.strip(),
                     "cm": tuple(float(value) for value in cm),
                     "tm": tuple(float(value) for value in tm),
                     "size": float(font_size or 0.0),
+                    "font": base,
                 }
             )
 
@@ -262,6 +268,7 @@ def _page_walk(page) -> dict:
                 "x": x,
                 "yTop": height - y_device,
                 "size": item["size"],
+                "font": item.get("font", ""),
                 "color": color,
             }
         )
@@ -276,6 +283,11 @@ def _page_walk(page) -> dict:
 COLUMN_MIN_SEP = 28.0  # x distance that separates table cells within a row
 CLUSTER_TOLERANCE = 4.0  # x positions within this distance share a column
 MIN_COLUMN_HITS = 3  # start positions recurring in this many rows form a column
+# Code is set in a monospaced font and a table's cells are not. Aligned code such
+# as "int value_1 = 1;" repeats token positions line after line, which looks
+# exactly like columns; a real contest-notes file of 25 pages was reported as one
+# long two-column table. Monospaced runs are therefore left out of the geometry.
+MONOSPACE_MARKERS = ("mono", "consol", "courier", "menlo", "cmtt", "nimbusmono")
 
 
 def _detect_tables(runs: list[dict]) -> list[dict]:
@@ -290,6 +302,10 @@ def _detect_tables(runs: list[dict]) -> list[dict]:
     real table rows share structure, list and paragraph lines do not.
     Tables with fewer than MIN_COLUMN_HITS rows are not measured.
     """
+    runs = [
+        run for run in runs
+        if not any(marker in run.get("font", "").lower() for marker in MONOSPACE_MARKERS)
+    ]
     if not runs:
         return []
     ordered = sorted(runs, key=lambda run: (round(run["yTop"], 1), run["x"]))
@@ -367,7 +383,11 @@ def _detect_tables(runs: list[dict]) -> list[dict]:
         block.append(entry)
     if block:
         blocks.append(block)
-    blocks = [entries for entries in blocks if len(entries) >= 2]
+    # Three rows, not two: a pair of lines that happen to start at the same two
+    # positions is a coincidence, and two-line blocks were the remaining source of
+    # code and list text being read as tables. A table that spans pages has rows to
+    # spare, and one with a header and a single row cannot split.
+    blocks = [entries for entries in blocks if len(entries) >= 3]
 
     tables: list[dict] = []
     for entries in blocks:
