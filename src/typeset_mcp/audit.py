@@ -286,7 +286,13 @@ MIN_COLUMN_HITS = 3  # start positions recurring in this many rows form a column
 # Code is set in a monospaced font and a table's cells are not. Aligned code such
 # as "int value_1 = 1;" repeats token positions line after line, which looks
 # exactly like columns; a real contest-notes file of 25 pages was reported as one
-# long two-column table. Monospaced runs are therefore left out of the geometry.
+# long two-column table that continued across pages. Monospaced runs are therefore
+# left out of the geometry. This also leaves out a table whose every cell is
+# code; that is accepted, since a missed table costs one advisory while a false
+# one sends the reader to fix a table that is not there. Distinguishing the two
+# by line was tried and failed: comments in code are set in the page's text font,
+# so a line of code is not all one font, and the gaps between code tokens are
+# wider than those between table cells.
 MONOSPACE_MARKERS = ("mono", "consol", "courier", "menlo", "cmtt", "nimbusmono")
 
 
