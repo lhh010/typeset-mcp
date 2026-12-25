@@ -47,6 +47,11 @@ IMAGE_DIMENSION_RE = re.compile(
 )
 HEADING_LINE_RE = re.compile(r"(?m)^= (.+)$")
 MAKE_TITLE_CALL_RE = re.compile(r"(?m)^#doc-make-title\(\)\s*\n?")
+# md2typst 0.3.7 hard-codes mitex 0.2.6, whose prebuilt symbol spec predates
+# Typst 0.15's renames (partial, chevron.l/r). The package shipped here is 0.2.8,
+# so point generated imports at the copy that is actually resolved offline.
+SHIPPED_MITEX_VERSION = "0.2.8"
+MITEX_IMPORT_RE = re.compile(r"@preview/mitex:[0-9.]+")
 
 # Font families with real multi-weight support across platforms.
 # Sans is the default: CJK sans + Latin sans keeps inline English, digits and
@@ -210,7 +215,8 @@ def convert_markdown_body(markdown: str, *, modern: bool = False, lang: str = "z
                                if image_layout in ("auto", "pairs") or rows[0][0].strips
                                or rows[0][0].panel is not None}
     generator.breaks = page_breaks(document)
-    return generator.generate(document)
+    body = generator.generate(document)
+    return MITEX_IMPORT_RE.sub("@preview/mitex:" + SHIPPED_MITEX_VERSION, body)
 
 def _cjk_spacing_rule(settings: dict) -> str:
     """Turn off the gap Typst puts between CJK and Latin text when asked to.

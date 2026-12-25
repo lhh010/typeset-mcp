@@ -94,7 +94,7 @@ class ShippedPackagesTest(unittest.TestCase):
         return output
 
     def test_both_packages_ship_with_their_licences(self):
-        for spec in ["mitex/0.2.6", "mmdr/0.2.1"]:
+        for spec in ["mitex/0.2.8", "mmdr/0.2.1"]:
             folder = SHIPPED_PACKAGES / "preview" / spec
             with self.subTest(package=spec):
                 self.assertTrue((folder / "typst.toml").is_file(), "the package itself")
@@ -118,6 +118,26 @@ class ShippedPackagesTest(unittest.TestCase):
                                             for p in cache.rglob("*") if p.is_file()),
                                  "something was downloaded")
                 self.assertTrue((self.dir / (name + ".pdf")).is_file())
+
+    def test_partial_derivatives_compile_without_downloading(self):
+        # mitex 0.2.6 converted \partial to diff and \langle to angle.l,
+        # but Typst 0.15 names them partial and chevron.l. The shipped 0.2.8
+        # package fixes both mappings; this test keeps that compatibility.
+        markdown = (r"$\frac{\partial E}{\partial w_2}$ and $\frac{\partial^2 f}{\partial x^2}$"
+                    + r" and $K(x,y)=\langle\phi(x),\phi(y)\rangle$")
+        source = self.dir / "partial.typ"
+        source.write_text(markdown_to_typst("# T" + NL + NL + markdown, {}), encoding="utf-8")
+        cache = self.dir / "cold-partial"
+        cache.mkdir()
+        done = self._run([
+            "engine.compile_pdf(Path(%r), Path(%r), root=Path(%r), package_cache_path=Path(%r))"
+            % (str(source), str(self.dir / "partial.pdf"), str(self.dir), str(cache)),
+        ])
+        self.assertIsNotNone(done, "a shipped package must not need the network")
+        self.assertEqual([], sorted(p.relative_to(cache).as_posix()
+                                    for p in cache.rglob("*") if p.is_file()),
+                         "something was downloaded")
+        self.assertTrue((self.dir / "partial.pdf").is_file())
 
     def test_a_package_that_is_not_shipped_still_downloads(self):
         # cmarker renders Markdown: small, and it compiles on Typst 0.15. The
