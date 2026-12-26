@@ -1,11 +1,18 @@
 """The local benchmark should not expose redaction strings or replace its input."""
 
 import io
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
+
+# CI runs tests/_suite.py, so sys.path[0] is tests/ rather than the repository
+# root. The benchmark tool is not installed as a package; load it from the
+# checkout just as the command-line invocation does.
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
 
 from tools import benchmark
 
