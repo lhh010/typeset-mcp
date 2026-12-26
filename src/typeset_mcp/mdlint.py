@@ -72,6 +72,9 @@ IMAGE_RE = re.compile(r"!\[[^\]]*\]\(\s*([^)\s]+)(?:\s[^)]*)?\)")
 LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(\s*([^)\s]+)(?:\s[^)]*)?\)")
 TABLE_ROW_RE = re.compile(r"^\s*\|(.*)\|\s*$")
 TABLE_SEP_RE = re.compile(r"^\s*\|?[\s:|-]*-+[\s:|-]*\|?\s*$")
+# Inline math: $...$ with no other $ inside, and not the $$ of display math.
+INLINE_MATH_RE = re.compile(r"(?<!\\)\$(?!\$)((?:\\.|[^$\\\n])+?)\$(?!\$)")
+
 MAX_PER_CODE = 8
 LONG_CODE_LINE = 92
 
@@ -289,7 +292,10 @@ def _split_frontmatter(text: str, findings: list[Finding]) -> tuple[dict, str, i
     if not match:
         return {}, text, 0
     raw, body = match.group(1), text[match.end() :]
-    base = raw.count("\n") + 2
+    # The body's first line follows the closing ---, so the offset is the two
+    # marker lines plus the lines of YAML between them. raw holds no trailing
+    # newline, so "a: 1\nb: 2" is two lines and counts one: add one for it.
+    base = raw.count("\n") + 3
     try:
         data = yaml.safe_load(raw)
     except yaml.YAMLError as error:
@@ -400,6 +406,23 @@ def _check_frontmatter(frontmatter: dict, findings: list[Finding]) -> None:
         )
 
 
+def _math_pipes(line: str) -> list[str]:
+    """Inline formulas on this line that contain an unescaped pipe.
+
+    Markdown knows nothing about math, so a pipe inside $...$ splits the cell
+    there. In a header that leaves it with more cells than its column row, and
+    the table silently stops being a table. Only a pipe inside one formula
+    counts: the pipe between "| $a$ | $b$ |" separates two cells and sits
+    between two different formulas, which is where a looser pattern went wrong.
+    """
+    found = []
+    for match in INLINE_MATH_RE.finditer(line):
+        formula = match.group(1)
+        if re.search(r"(?<!\\)\|", formula):
+            found.append(match.group(0))
+    return found
+
+
 def _cells(line: str) -> list[str]:
     row = TABLE_ROW_RE.match(line)
     inner = row.group(1) if row else line.strip().strip("|")
@@ -484,8 +507,22 @@ def _check_structure(
 
         separator = TABLE_SEP_RE.match(line) and "-" in line and "|" in line
         if separator and index >= 2 and "|" in lines[index - 2]:
-            header_cells = _cells(lines[index - 2])
+            header_line = lines[index - 2]
+            header_cells = _cells(header_line)
             table_header_cells = len(header_cells)
+            stray = _math_pipes(header_line)
+            if stray:
+                findings.append(
+                    Finding(
+                        "TABLE_MATH_PIPE",
+                        "error",
+                        base + index - 1,  # the header sits one line above its column row
+                        "table header has a | inside math: " + stray[0],
+                        "Markdown splits the cell at that |, so the header no "
+                        "longer matches its column row and the table is dropped. "
+                        "Write a conditional bar as \\mid, or escape it as \\|.",
+                    )
+                )
             tables += 1
             in_table = True
             continue

@@ -17,14 +17,16 @@ skip when it expires, because a compile that waits on a dead network would hold
 the whole suite: that is the very failure this module exists to prevent.
 """
 
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from typeset_mcp.engine import SHIPPED_PACKAGES, shipped_package_path
-from typeset_mcp.mdconvert import markdown_to_typst
+from typeset_mcp.engine import SHIPPED_PACKAGES, compile_pdf, shipped_package_path
+from typeset_mcp.errors import TypesetError
+from typeset_mcp.mdconvert import SHIPPED_MITEX_VERSION, markdown_to_typst
 
 REPO = Path(__file__).resolve().parents[1]
 NL = chr(10)
@@ -138,6 +140,59 @@ class ShippedPackagesTest(unittest.TestCase):
                                     for p in cache.rglob("*") if p.is_file()),
                          "something was downloaded")
         self.assertTrue((self.dir / "partial.pdf").is_file())
+
+    # Typst 0.15 renamed symbols that the shipped mitex still emits. Compiling
+    # every symbol command is what found these; a document only meets them one
+    # at a time, so each stayed hidden until some paper happened to use it.
+    #
+    # dashleftarrow and dashrightarrow: the converter emits arrow.l.dash and
+    # arrow.r.dash, renamed to arrow.l.dashed / arrow.r.dashed in Typst 0.15.
+    # Unlike \partial, these cannot be repaired in the package's scope: the
+    # emitted identifier contains dots, so eval reads it as a field access on the
+    # built-in `arrow` symbol rather than as a scope variable. Fixing them needs
+    # the spec passed to the WASM converter, which mitex does not yet do.
+    KNOWN_UNRESOLVED_SYMBOLS = frozenset({"dashleftarrow", "dashrightarrow"})
+
+    def _symbol_commands(self):
+        spec = (SHIPPED_PACKAGES / "preview" / ("mitex/" + SHIPPED_MITEX_VERSION)
+                / "specs" / "latex" / "standard.typ").read_text(encoding="utf-8")
+        # define-sym(...) and the scope-binding form used for Typst 0.15 renames.
+        return re.findall(r"(?m)^\s+([A-Za-z][A-Za-z0-9]*):\s*(?:define-sym\(|\(\s*$)", spec)
+
+    def _compiles(self, names):
+        header = '#import "@preview/mitex:' + SHIPPED_MITEX_VERSION + '": *' + NL
+        body = NL.join('#mi("' + chr(92) * 2 + name + '")' for name in names)
+        source = self.dir / "symbols.typ"
+        source.write_text(header + body, encoding="utf-8")
+        try:
+            compile_pdf(source, self.dir / "symbols.pdf", root=self.dir)
+            return True
+        except TypesetError:
+            return False
+
+    def _failing_symbols(self, names):
+        """Bisect a batch that fails to compile down to individual commands.
+
+        One file holding every symbol compiles in about half a second, and a batch
+        that fails is halved until single commands remain, so a clean spec costs
+        a few compiles rather than one per symbol.
+        """
+        if self._compiles(names):
+            return []
+        if len(names) == 1:
+            return list(names)
+        middle = len(names) // 2
+        return self._failing_symbols(names[:middle]) + self._failing_symbols(names[middle:])
+
+    def test_every_shipped_symbol_compiles_on_this_typst(self):
+        names = self._symbol_commands()
+        self.assertGreater(len(names), 500, "the symbol list was not read from the spec")
+        broken = self._failing_symbols(names)
+        self.assertEqual([], [n for n in broken if n not in self.KNOWN_UNRESOLVED_SYMBOLS],
+                         "symbol commands that do not compile on this Typst; "
+                         "Typst renamed a symbol the shipped mitex still emits")
+        self.assertEqual(sorted(self.KNOWN_UNRESOLVED_SYMBOLS), sorted(broken),
+                         "a known-unresolved symbol now compiles; remove it from the list")
 
     def test_a_package_that_is_not_shipped_still_downloads(self):
         # cmarker renders Markdown: small, and it compiles on Typst 0.15. The
