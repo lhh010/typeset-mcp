@@ -171,6 +171,46 @@ class ContrastAndGeometryTest(unittest.TestCase):
         self.assertTrue(tables, "a real table was not measured")
         self.assertGreaterEqual(tables[0]["rows"], 10)
 
+    def test_a_table_of_code_cells_is_measured(self):
+        # Every cell is inline code, so the whole table is monospaced and the
+        # font rule alone leaves it out: a command reference lost its table
+        # checks. A table draws a rule under every row, three or more at an
+        # even pitch, and a monospaced run inside such a stack is a cell.
+        tick = chr(96)
+        rows = "".join("| " + tick + "--flag-%d" % i + tick + " | " + tick + "value_%d" % i + tick
+                       + " |" + chr(10) for i in range(8))
+        with scratch() as tmp:
+            md = tmp / "code-table.md"
+            md.write_text(
+                "---" + chr(10) + "title: t" + chr(10) + "theme: minimal" + chr(10) + "---" + chr(10)
+                + chr(10) + "| Command | Effect |" + chr(10) + "|---|---|" + chr(10) + rows,
+                encoding="utf-8",
+            )
+            report = audit_pdf(Path(typeset_markdown(md)["output"]))
+        geometry = report["metrics"].get("tableGeometry") or []
+        tables = [table for page in geometry for table in page.get("tables", [])]
+        self.assertEqual(len(tables), 1, f"a table of code cells: {tables}")
+        self.assertGreaterEqual(tables[0]["rows"], 9)
+        self.assertEqual(tables[0]["columns"], 2)
+
+    def test_one_line_code_blocks_are_not_read_as_cells(self):
+        # A boxed single line has a rule above and below it too, and those rules
+        # are the wider: the block spans the text width. Two rules do not make a
+        # stack, so these stay code however many of them share token positions.
+        fence = "```" + "cpp" + chr(10)
+        body = "".join(fence + "int value_%d = %d;" % (i, i) + chr(10) + "```" + chr(10) + chr(10)
+                       for i in range(20))
+        with scratch() as tmp:
+            md = tmp / "boxes.md"
+            md.write_text(
+                "---" + chr(10) + "title: t" + chr(10) + "theme: minimal" + chr(10) + "---" + chr(10) + chr(10) + body,
+                encoding="utf-8",
+            )
+            report = audit_pdf(Path(typeset_markdown(md)["output"]))
+        geometry = report["metrics"].get("tableGeometry") or []
+        tables = [table for page in geometry for table in page.get("tables", [])]
+        self.assertEqual(tables, [], f"boxed code read as {len(tables)} table(s)")
+
     def test_wide_table_flags_beyond_text_area(self):
         report = self._audit_source(WIDE_TABLE_SOURCE, "widetable.typ")
         self.assertIn("TABLE_BEYOND_TEXT_AREA", report["counts"], report["counts"])

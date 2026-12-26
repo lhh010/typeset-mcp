@@ -22,7 +22,7 @@ import yaml
 from .errors import TypesetError
 from .covers import COVER_ALIASES, COVER_LAYOUTS, choose_layout
 from .citations import BIB_STYLES
-from .imageinfo import SUPPORTED_FORMATS, probe_image
+from .imageinfo import SUPPORTED_FORMATS, local_image_path, probe_image
 from .layout import TEXT_WIDTH_PT
 from .projectconfig import load_project_config
 from .layout import KNOWN_THEMES
@@ -565,7 +565,7 @@ def _check_structure(
             target = image_match.group(1)
             # absolute paths (Windows/Unix) are checked directly
             if re.match(r"^(?:[A-Za-z]:[\\/]|/)", target):
-                if not Path(target.replace("\\", "/")).is_file():
+                if not local_image_path(doc_dir, target.replace("\\", "/")).is_file():
                     findings.append(
                         Finding(
                             "MISSING_IMAGE",
@@ -590,7 +590,7 @@ def _check_structure(
                 continue
             # Resolve ".." segments so validate agrees with typeset, which
             # copies such images into .typeset-assets at build time.
-            candidate = (doc_dir / target).resolve()
+            candidate = local_image_path(doc_dir, target).resolve()
             if not candidate.is_file():
                 findings.append(
                     Finding(

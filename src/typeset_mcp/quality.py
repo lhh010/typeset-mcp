@@ -54,9 +54,24 @@ def sparse_pages(pages):
             and p["depth"] < .6]
 
 
+def near_empty_pages(pages):
+    """Body text ends in the first 15% of the usable height (about six lines)."""
+    return [p["page"] for p in pages[1:] if not p["landscape"] and not p["contents"]
+            and p["depth"] < .15]
+
+
 def pagination_cost(pages):
-    """Prefer intact output, then fewer sheets, then fewer short pages."""
-    return (sum(p["overflow"] for p in pages), len(pages), len(sparse_pages(pages)),
+    """Avoid trading one sheet for a nearly empty page between sections.
+
+    A near-empty interior costs one sheet. At the same effective cost, keep
+    the layout with fewer such interruptions. A short ending is normal, so
+    it only breaks a tie and never forces an extra page.
+    """
+    near_empty = near_empty_pages(pages)
+    tail = bool(pages and pages[-1]["page"] in near_empty)
+    interior = len(near_empty) - int(tail)
+    return (sum(p["overflow"] for p in pages), len(pages) + interior, interior,
+            tail, len(sparse_pages(pages)),
             round(sum(max(0, .75 - p["depth"]) ** 2 for p in pages[1:-1] if not p["contents"]), 3))
 
 

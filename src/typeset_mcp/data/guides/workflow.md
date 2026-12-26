@@ -64,8 +64,12 @@ keys.
 
 - For `pagination: balanced`, inspect the receipt's `pagination` object.
   A single page needs one pass. Multipage documents try up to three.
-  Prefer the draft with fewer overflowing pages, then fewer pages and
-  less unused space on interior pages. A tie keeps the original spacing.
+  Compare `pagination.candidates` for the page count, overflow count,
+  sparse interior pages and `nearEmptyPages` of each successful pass.
+  A body ending within the first 15% of the usable height is near-empty.
+  After overflow, an interior page like this offsets a one-page saving.
+  A near-empty last page only breaks ties. The cover, contents and slides
+  are exempt. The selected draft never exceeds the original page count.
 - PDF `quality.score` starts at 100. Read `quality.deductions` for error,
   overflow, blank page, contrast, small footnote, orphan heading, wide table
   and short-page penalties. Each category counts a page once. A hard error

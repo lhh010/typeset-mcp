@@ -13,14 +13,13 @@ portrait with a content-height page model.
 from __future__ import annotations
 
 import re
-import urllib.parse
 from pathlib import Path
 
 import md2typst
 from md2typst.image_attrs import fold_image_attrs
 
 from .errors import TypesetError
-from .imageinfo import probe_image
+from .imageinfo import local_image_path, probe_image
 from .gallery import DEFAULT_LAYOUT, describe, plan_document
 from .pageestimate import estimate_pages
 from .layout import (
@@ -144,7 +143,7 @@ def _measure_images(body: str, base: int, doc_dir: Path, geo: dict) -> list[dict
                 "fits": None,
                 "explicitSize": bool(re.match(r"\s*\{[^}]*\b(?:width|height)\s*=", line[image_match.end():])),
             }
-            candidate = doc_dir / urllib.parse.unquote(target)
+            candidate = local_image_path(doc_dir, target)
             if candidate.is_file():
                 info = probe_image(candidate)
                 entry["widthPx"] = info["width"]
@@ -185,8 +184,11 @@ def measure_document(path: Path) -> dict:
         planned, plans = plan_document(doc, path.parent, theme, mode, settings.get("longImages", "fit"))
         if mode in ("auto", "pairs") or (mode == "adaptive" and theme not in ("beamer", "academic")):
             doc = planned
-    rows = describe({key: group for key, group in plans.items()
-                     if mode in ("auto", "pairs") or group[0][0].panel is not None})
+    # Adaptive layout fits grids first and section screenshots later. Present
+    # both in reading order, regardless of when their sizes became known.
+    rows = describe({id(node): plans[id(node)] for node in doc.children
+                     if id(node) in plans and (mode in ("auto", "pairs")
+                                               or plans[id(node)][0][0].panel is not None)})
     pages, manual, tables = estimate_pages(doc, settings, geo, plans, images, _table_lines(body, base))
     risks = [
         {
@@ -211,7 +213,7 @@ def measure_document(path: Path) -> dict:
     for image in images:
         if not image.get("widthPx") or not image.get("heightPx") or image["explicitSize"]:
             continue
-        ratio = image["fitWidthPt"] / image["widthPx"]
+        ratio = image.get("pointsPerPixel", image["fitWidthPt"] / image["widthPx"])
         image["pointsPerPixel"] = round(ratio, 5)
         if ratio < .25 or (min(image["fitWidthPt"], image["fitHeightPt"]) < 72 and ratio < .5):
             risks.append({"code": "IMAGE_DETAIL_RISK", "line": image["line"], "path": image["path"],

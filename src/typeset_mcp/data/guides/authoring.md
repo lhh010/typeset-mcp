@@ -62,6 +62,13 @@ also form a grid. Use a separate label per image for independent figures.
 Keep explicit dimensions for exceptions. Slides and academic columns
 retain their specialised layouts.
 
+In adaptive layout, compatible landscape screenshots in one section share
+a pixel scale even with separate figure labels. For example, 800 × 400
+and 1200 × 500 crops from the same terminal keep a 2:3 width ratio.
+When `pageFitMinScale` is 1, a matched figure moves to the next page
+instead of shrinking independently. A new heading starts a fresh scale.
+Explicit dimensions, tall diagrams and shared-caption grids are independent.
+
 With `imageLayout: single` (the previous default), unsized standalone raster images in
 one heading section share the same points per pixel. Prose and captions
 can separate the screenshots. A new heading resets the scale. At 96 dpi,

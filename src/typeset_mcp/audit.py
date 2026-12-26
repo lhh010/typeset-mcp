@@ -185,6 +185,10 @@ def _page_walk(page) -> dict:
     stack: list = []
     points: list[tuple[float, float]] = []
     path_open = False
+    # Straight lines drawn on the page, as device-space endpoints. A table
+    # draws its cell rules and a code block draws only its own border, which is
+    # what tells a table of code cells apart from a code block.
+    rules: list[tuple[tuple[float, float], tuple[float, float]]] = []
     page_area = width * height
     try:
         contents = page.get_contents()
@@ -233,7 +237,18 @@ def _page_walk(page) -> dict:
                         background_area = area
                 points = []
                 path_open = False
-            elif op in ("S", "s", "n", "W", "W*"):
+            elif op in ("S", "s"):
+                # A path is stroked as it was built, subpath by subpath; a
+                # rectangle arrives as one closed loop, so consecutive points
+                # are its four sides.
+                for start, end in zip(points, points[1:]):
+                    if start != end:
+                        rules.append((start, end))
+                if op == "s" and len(points) >= 2 and points[0] != points[-1]:
+                    rules.append((points[-1], points[0]))
+                points = []
+                path_open = False
+            elif op in ("n", "W", "W*"):
                 points = []
                 path_open = False
             elif op in ("Tj", "TJ", "'", '"'):
@@ -267,6 +282,7 @@ def _page_walk(page) -> dict:
                 "text": item["text"],
                 "x": x,
                 "yTop": height - y_device,
+                "y": y_device,
                 "size": item["size"],
                 "font": item.get("font", ""),
                 "color": color,
@@ -274,6 +290,7 @@ def _page_walk(page) -> dict:
         )
     return {
         "runs": runs,
+        "rules": rules,
         "background": background,
         "width": width,
         "height": height,
@@ -287,16 +304,60 @@ MIN_COLUMN_HITS = 3  # start positions recurring in this many rows form a column
 # as "int value_1 = 1;" repeats token positions line after line, which looks
 # exactly like columns; a real contest-notes file of 25 pages was reported as one
 # long two-column table that continued across pages. Monospaced runs are therefore
-# left out of the geometry. This also leaves out a table whose every cell is
-# code; that is accepted, since a missed table costs one advisory while a false
-# one sends the reader to fix a table that is not there. Distinguishing the two
+# left out of the geometry, unless they lie in a row of a ruled table: a table
+# whose every cell is code is monospaced throughout, and is told from a code
+# block by the rules drawn under its rows (see _in_a_cell). Telling the two apart
 # by line was tried and failed: comments in code are set in the page's text font,
 # so a line of code is not all one font, and the gaps between code tokens are
 # wider than those between table cells.
 MONOSPACE_MARKERS = ("mono", "consol", "courier", "menlo", "cmtt", "nimbusmono")
 
 
-def _detect_tables(runs: list[dict]) -> list[dict]:
+def _in_a_cell(run: dict, rules: list) -> bool:
+    """Whether a run lies in a row of a ruled table.
+
+    A table draws one horizontal rule under each of its rows, so the rules that
+    cross a cell are a stack of three or more at an even pitch. A one-line code
+    block is boxed too, but with two rules only, top and bottom of the same box,
+    and those are the wider of the two: a code block spans the whole text width
+    while a table is only as wide as its columns. Length therefore separates
+    nothing; the count does. The run is placed by its baseline, in device space.
+    """
+    if len(rules) < 3:
+        return False
+    x, y, size = run["x"], run["y"], run["size"]
+    crossing = []
+    for (x0, y0), (x1, y1) in rules:
+        if abs(y1 - y0) > 0.5:
+            continue  # not horizontal
+        lo, hi = min(x0, x1), max(x0, x1)
+        if lo - 1.0 <= x <= hi + 1.0:
+            crossing.append((y0, round(lo, 1), round(hi, 1)))
+    if len(crossing) < 3:
+        return False
+    crossing.sort()
+    ys = [c[0] for c in crossing]
+    above = max((v for v in ys if v <= y), default=None)
+    below = min((v for v in ys if v >= y), default=None)
+    if above is None or below is None or below - above > 3.0 * size:
+        return False
+    # The two that bracket the run must belong to one stack: same span, and
+    # a third rule continuing at the same pitch above or below.
+    span_a = next((c[1:] for c in crossing if c[0] == above), None)
+    span_b = next((c[1:] for c in crossing if c[0] == below), None)
+    if span_a is None or span_b is None or span_a != span_b:
+        return False
+    pitch = below - above
+    for v in ys:
+        if v == above or v == below:
+            continue
+        c = next(c for c in crossing if c[0] == v)
+        if c[1:] == span_a and (abs(abs(above - v) - pitch) < 1.5 or abs(abs(below - v) - pitch) < 1.5):
+            return True
+    return False
+
+
+def _detect_tables(runs: list[dict], rules: list | None = None) -> list[dict]:
     """Heuristic table geometry from text runs.
 
     Rows are runs sharing a baseline. Cell starts inside a row split at
@@ -308,10 +369,19 @@ def _detect_tables(runs: list[dict]) -> list[dict]:
     real table rows share structure, list and paragraph lines do not.
     Tables with fewer than MIN_COLUMN_HITS rows are not measured.
     """
-    runs = [
-        run for run in runs
-        if not any(marker in run.get("font", "").lower() for marker in MONOSPACE_MARKERS)
-    ]
+    rules = rules or []
+    # Code is monospaced and its lines repeat token positions, which is the
+    # shape below that looks for columns: aligned code was measured as a table
+    # that ran on for pages. A table's cells are not monospaced, so monospaced
+    # runs are left out, with one exception. A table whose every cell is code is
+    # monospaced throughout, and it is told from a code block by what was drawn:
+    # the table has rules between its rows, the code block has only a border.
+    def keep(run: dict) -> bool:
+        if not any(marker in run.get("font", "").lower() for marker in MONOSPACE_MARKERS):
+            return True
+        return _in_a_cell(run, rules)
+
+    runs = [run for run in runs if keep(run)]
     if not runs:
         return []
     ordered = sorted(runs, key=lambda run: (round(run["yTop"], 1), run["x"]))
@@ -582,7 +652,7 @@ def audit_pdf(path: Path) -> dict:
                 )
             )
             continue
-        page_tables = _detect_tables(runs)
+        page_tables = _detect_tables(runs, walk.get("rules", []))
         all_page_tables.append(page_tables)
         if page_tables and len(table_geometry) < 8:
             table_geometry.append({"page": number, "tables": page_tables[:6]})

@@ -5,12 +5,13 @@ from __future__ import annotations
 import math
 import re
 import urllib.parse
+from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from md2typst.ast import Emphasis, HardBreak, Heading, Image, Paragraph, SoftBreak, Text
 
-from .imageinfo import probe_image
+from .imageinfo import local_image_path, probe_image
 from .figures import KEY
 from .layout import PAGE_HEIGHT_PT, TEXT_WIDTH_PT, image_area
 from .longimages import StripPlan, materialize, plan_strips
@@ -35,6 +36,8 @@ class Picture:
     # Cross-reference label from "![alt](a.png){#fig-x}", set when the label
     # is peeled off a split figure so it can be emitted with the figure.
     label: str | None = None
+    # Independently shrinking one of two matched screenshots changes its font size.
+    min_fit: float = MIN_FIT
 
     @property
     def aspect(self):
@@ -53,7 +56,7 @@ def _pictures(node, base: Path, *, raster_only=False, split_area=None) -> list[P
         # Mixed content, labels and author-specified dimensions take precedence.
         if not isinstance(child, Image) or child.width or child.height:
             return []
-        path = base / urllib.parse.unquote(child.url)
+        path = local_image_path(base, child.url)
         if not path.is_file():
             return []
         info = probe_image(path)
@@ -154,12 +157,23 @@ def _adaptive_panels(doc, base, width, height, split_area):
     """Recognise a shared label only at the end of anonymous illustrations."""
     nodes = doc.children
     children, plans, pending = [], {}, []
+    singles = {}
 
     def flush(end, label=""):
         if not pending:
             return
         pictures = [p for _, group in pending for p in group]
         budget = _height_budget(nodes, end - len(pending), end, height)
+        # A label supplies a caption, not a new scale. Defer a single
+        # landscape crop to section fitting when the height cap cannot bind.
+        if label and len(pictures) == 1:
+            pic = pictures[0]
+            if pic.aspect > 1 and min(pic.height, width / pic.aspect) <= budget:
+                block = pending[0][0]
+                children.append(block)
+                singles[id(block)] = replace(pic, panel=label)
+                pending.clear()
+                return
         rows = None
         stacked = sum(min(p.height, width / p.aspect) for p in pictures)
         if len(pictures) <= 4 and (label or stacked > budget):
@@ -216,14 +230,15 @@ def _adaptive_panels(doc, base, width, height, split_area):
             if label:
                 flush(i + 1, label[1])
     flush(len(nodes))
-    return replace(doc, children=tuple(children)), plans
+    return replace(doc, children=tuple(children)), plans, singles
 
 
 def _single_sections(doc, base, width, height, slide, split_area, adaptive=False):
     """Scale standalone raster images in place. Captions and prose stay put."""
-    plans = {}
+    plans, singles = {}, {}
     if adaptive:
-        doc, plans = _adaptive_panels(doc, base, width, height, split_area)
+        doc, plans, singles = _adaptive_panels(doc, base, width, height, split_area)
+    panel_keys = {id(pic.node): key for key, pic in singles.items()}
     sizes = {}
     section = []
 
@@ -235,18 +250,31 @@ def _single_sections(doc, base, width, height, slide, split_area, adaptive=False
                 budget = (height - 18) / 2
             fitted = _fit_rows([[p] for p in section], width, budget,
                                extreme_height=height * .96 if adaptive else None)
-            plans[id(section[0].node)] = fitted
-            for original, (p,) in zip(section, fitted):
+            scales = [round(p.width / original.width, 8) for original, (p,) in zip(section, fitted)]
+            counts = Counter(scale for original, scale in zip(section, scales)
+                             if not _icon(original) and not _extreme(original))
+            ordinary = []
+            for original, (p,), scale in zip(section, fitted, scales):
+                if p.panel is not None:
+                    if counts[scale] > 1:
+                        p = replace(p, min_fit=1)
+                    plans[panel_keys[id(p.node)]] = [[p]]
+                    continue
+                ordinary.append([p])
                 # Leave unconstrained images and full-width fits to the normal
                 # renderer (including its responsive 100% width).
                 if p.width + .005 < min(original.width, width, height * p.aspect):
                     sizes[id(p.node)] = replace(p.node, width=f"{p.width:.5f}pt")
+            if ordinary:
+                plans[id(ordinary[0][0].node)] = ordinary
         section.clear()
 
     in_columns = False
     for node in doc.children:
         if isinstance(node, Heading) or id(node) in plans:
             flush()
+        elif id(node) in singles:
+            section.append(singles[id(node)])
         elif isinstance(node, Paragraph):
             first = node.children[0] if node.children else None
             if isinstance(first, Text) and first.content.strip().startswith(":::"):
@@ -394,13 +422,16 @@ def _render_panel(rows, grids, generator, theme):
     caption = generator.visit_Text(Text(content=rows[-1][-1].node.alt)) if label else ""
     stack = f"#stack(dir: ttb, spacing: {GAP}pt, " + ", ".join(
         f"[#align(center)[{grid}]]" for grid in grids) + ")"
-    content = f"#scale(x: ratio, y: ratio, reflow: true)[{stack}]"
+    fixed = rows[0][0].min_fit == 1
+    content = stack if fixed else f"#scale(x: ratio, y: ratio, reflow: true)[{stack}]"
     if label:
         noun = "图" if generator.lang == "zh" else "Figure"
         cap = f", caption: [{caption}]" if caption else ""
         block = f"#figure([{content}], kind: image, supplement: [{noun}]{cap}) <{label}>"
     else:
         block = f"#align(center)[#block(breakable: false)[{content}]]"
+    if fixed:
+        return block
     # Pin here() to a zero-height block. Otherwise it follows a figure that
     # just moved to the next page and incorrectly sees a whole page of space.
     margin = (PAGE_HEIGHT_PT - image_area(theme)[1]) / 2
@@ -409,7 +440,7 @@ def _render_panel(rows, grids, generator, theme):
             f"  let fit = if page.height == auto {{ 1 }} else {{\n"
             f"    (page.height - here().position().y - {margin + reserve:.2f}pt) / {panel_height(rows):.3f}pt\n"
             f"  }}\n"
-            f"  let ratio = if {MIN_FIT} <= fit and fit < 1 {{ fit * 100% }} else {{ 100% }}\n"
+            f"  let ratio = if {rows[0][0].min_fit} <= fit and fit < 1 {{ fit * 100% }} else {{ 100% }}\n"
             f"  [#block(height: 0pt, below: 0pt)[]{block}]\n}}")
 
 

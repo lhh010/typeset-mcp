@@ -15,7 +15,7 @@ from typeset_mcp.mdconvert import markdown_to_typst
 from typeset_mcp.mdlint import validate_markdown
 from typeset_mcp.measure import measure_document
 from typeset_mcp.project import typeset_project
-from typeset_mcp.quality import page_geometry, quality_score
+from typeset_mcp.quality import near_empty_pages, page_geometry, pagination_cost, quality_score
 from typeset_mcp.template import create_project
 
 REPO = Path(__file__).resolve().parents[1]
@@ -157,6 +157,53 @@ class LayoutOptionsTest(unittest.TestCase):
                 if not layout and factor == 1:
                     self.assertAlmostEqual(a[3], 300, delta=.01)
 
+    def test_independent_captions_preserve_terminal_scale_and_references(self):
+        self.images((800, 400), (1200, 500))
+        self.write("style: editorial", "![Before](0.png){#fig-before}\n\nStatus.\n\n"
+                   "![After](1.png){#fig-after}\n\nSee {{@fig-before}} and {{@fig-after}}.")
+        plan = measure_document(self.md)
+        result = typeset_markdown(self.md)
+        a, b = self.bounds(result)
+        self.assertAlmostEqual(a[3] / b[3], 2 / 3, places=4)
+        self.assertEqual(plan["images"][0]["pointsPerPixel"], plan["images"][1]["pointsPerPixel"])
+        for box, info in zip((a, b), plan["images"]):
+            self.assertAlmostEqual(box[3], info["fitWidthPt"], delta=.02)
+            self.assertEqual(info["pageFitMinScale"], 1)
+        text = " ".join(" ".join(p.extract_text() for p in PdfReader(result["output"]).pages).split())
+        self.assertEqual(text.count("Figure 1"), 2)
+        self.assertEqual(text.count("Figure 2"), 2)
+
+    def test_labelled_crop_shares_scale_with_unlabelled_peer_only_in_its_section(self):
+        self.images((800, 400), (1200, 500))
+        self.write("", "![Before](0.png){#fig-before}\n\n![After](1.png)\n\n"
+                   "## Other session\n\n![Another](0.png){#fig-other}")
+        plan = measure_document(self.md)
+        a, b, c = self.bounds(typeset_markdown(self.md))
+        self.assertAlmostEqual(a[3] / b[3], 2 / 3, places=4)
+        self.assertGreater(c[3], 460)
+        self.assertEqual(plan["images"][2]["pageFitMinScale"], .85)
+
+    def test_adaptive_rows_follow_source_order_across_layout_types(self):
+        self.images((800, 400), (420, 928), (1200, 500))
+        self.write("", "![First](0.png){#fig-a}\n\n![Tall](1.png){#fig-b}\n\n"
+                   "![Last](2.png){#fig-c}")
+        rows = measure_document(self.md)["imageRows"]
+        self.assertEqual([row[0]["path"] for row in rows], ["0.png", "1.png", "2.png"])
+
+    def test_encoded_and_literal_percent_image_paths(self):
+        from urllib.parse import quote
+
+        for filename, target in [("终端 截图.png", quote("终端 截图.png")),
+                                 ("literal%20name.png", "literal%20name.png")]:
+            with self.subTest(filename=filename):
+                Image.new("RGB", (400, 200)).save(self.root / filename)
+                self.write("", f"![Terminal]({target})")
+                plan = measure_document(self.md)
+                self.assertTrue(plan["validationOk"])
+                self.assertEqual(plan["images"][0]["fitWidthPt"], 300)
+                box, = self.bounds(typeset_markdown(self.md))
+                self.assertAlmostEqual(box[3], 300, delta=.02)
+
     def test_section_scale_handles_captions_and_manual_exceptions(self):
         self.images((800, 400), (1200, 500))
         self.write("", "![Step](0.png)\n\nCaption.\n\n![Next](1.png)\n\n"
@@ -255,6 +302,10 @@ class LayoutOptionsTest(unittest.TestCase):
         result = typeset_markdown(self.md)
         info = result["pagination"]
         self.assertEqual(info["attempts"], 3)
+        candidates = {c["name"]: c for c in info["candidates"]}
+        self.assertEqual(set(candidates), {"normal", "compact", "open"})
+        self.assertEqual(candidates[info["selected"]]["pages"], result["pages"])
+        self.assertEqual(candidates[info["selected"]]["sparsePages"], info["afterSparse"])
         self.assertLessEqual(result["pages"], info["beforePages"])
         pdf = Path(result["output"])
         self.assertEqual(result["fingerprint"], hashlib.sha256(pdf.read_bytes()).hexdigest())
@@ -263,6 +314,25 @@ class LayoutOptionsTest(unittest.TestCase):
         source = Path(result["typstSource"]).read_text("utf-8")
         self.assertIn("Noto Serif SC", source)
         self.assertEqual("pagination slot" in source, info["selected"] == "normal")
+
+    def test_balanced_avoids_nearly_empty_interior_and_breaks_ties_on_tail(self):
+        def pages(*depths):
+            return [dict(page=i, depth=d, landscape=False, contents=False, overflow=False)
+                    for i, d in enumerate(depths, 1)]
+
+        normal = pages(.1, .9, .8, .9, .4, .6)
+        compact = pages(.1, .9, .057, .98, .044)
+        self.assertEqual(near_empty_pages(compact), [3, 5])
+        self.assertLess(pagination_cost(normal), pagination_cost(compact))
+        # A short ending does not outweigh a real page saving.
+        short = pages(.1, .9, .9, .9, .044)
+        self.assertLess(pagination_cost(short), pagination_cost(normal))
+        self.assertLess(pagination_cost(pages(.1, .9, .9, .5, .6)), pagination_cost(short))
+        compact[2]["contents"] = True
+        compact[4]["landscape"] = True
+        self.assertEqual(near_empty_pages(compact), [])
+        normal[1]["overflow"] = True
+        self.assertGreater(pagination_cost(normal), pagination_cost(short))
 
     def test_academic_manifest_compiles(self):
         dest = self.root / "project"

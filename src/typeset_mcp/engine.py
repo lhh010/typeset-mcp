@@ -24,7 +24,7 @@ from .mdconvert import markdown_to_typst, relocate_image_paths
 from .mdlint import validate_markdown
 from .nbsp import loosen_lists
 from .publish import _fingerprint
-from .quality import page_geometry, pagination_cost, sparse_pages
+from .quality import near_empty_pages, page_geometry, pagination_cost, sparse_pages
 
 _cache_dir: Path | None = None
 
@@ -104,8 +104,14 @@ def compile_layout(source: str, typ: Path, pdf: Path, root: Path, settings: dict
         return result
     baseline = page_geometry(pdf)
     best = pagination_cost(baseline)
+
+    def summary(name, pages):
+        return dict(name=name, pages=len(pages), overflowPages=sum(p["overflow"] for p in pages),
+                    nearEmptyPages=near_empty_pages(pages), sparsePages=sparse_pages(pages))
+
     report = dict(selected="normal", attempts=1, beforePages=len(baseline),
-                  beforeSparse=sparse_pages(baseline), afterSparse=sparse_pages(baseline))
+                  beforeSparse=sparse_pages(baseline), afterSparse=sparse_pages(baseline),
+                  candidates=[summary("normal", baseline)])
     result["pagination"] = report
     if len(baseline) <= 1:
         return result
@@ -133,6 +139,7 @@ def compile_layout(source: str, typ: Path, pdf: Path, root: Path, settings: dict
                     report.setdefault("skipped", []).append({"name": name, "reason": str(exc)[:160]})
                     continue
                 result["ms"] += candidate["ms"]
+                report["candidates"].append(summary(name, pages))
                 cost = pagination_cost(pages)
                 if cost < best and len(pages) <= len(baseline):
                     output.replace(pdf)

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from md2typst import ast
 
 from .covers import choose_layout
-from .gallery import DEFAULT_LAYOUT, MIN_FIT, panel_height
+from .gallery import DEFAULT_LAYOUT, panel_height
 from .layout import TEXT_WIDTH_PT, image_area
 from .mdconvert import page_breaks
 
@@ -302,6 +302,9 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
     for key, p in pictures.items():
         record = records.get(key, {})
         record.update(fitWidthPt=round(p.width, 2), fitHeightPt=round(p.height, 2))
+        if record.get("widthPx"):
+            # Do not derive a shared scale from already rounded display widths.
+            record["pointsPerPixel"] = p.width / record["widthPx"]
         if p.strips:
             record["parts"] = p.strips.count
 
@@ -356,9 +359,8 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
     def place(node, room, flow, *, counted=True):
         """Put one block into the given flow and return its height there.
 
-        The page breaks, the slide count and the table report belong to the
-        document as a whole, so they are skipped when this is used to measure
-        the inside of a columns container.
+        Only outer blocks advance slides and manual page breaks. Each table
+        consumes one source line, including those inside a columns container.
         """
         nonlocal pending, slides, manual
         if id(node) in breaks:
@@ -368,17 +370,16 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
             manual += 1
             flow.advance(page=True)
         if isinstance(node, ast.Table):
-            # The height is needed whoever asks; only the report entry belongs to
-            # the document as a whole, so a table inside a columns container is
-            # measured but not listed twice.
-            info = {"line": next(table_lines, None) if counted else None}
+            info = {"line": next(table_lines, None)}
             rows = _table(node, records, room, height, styled, theme, info)
-            if counted:
-                tables.append(info)
+            tables.append(info)
         if theme == "beamer":
-            if not slides or pending or (isinstance(node, ast.Heading) and node.level <= 2):
+            if counted and (not slides or pending or (isinstance(node, ast.Heading) and node.level <= 2)):
                 slides += 1
             pending = False
+            if isinstance(node, _Columns):
+                for inner, _, _ in node.left + node.right:
+                    place(inner, max(36, (room - 1.5 * size) / 2), flow, counted=False)
             return 0.0
         pending = False
         before = flow.total
@@ -387,7 +388,7 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
             # placed into a flow of their own, at half the width. A side is
             # narrower than the page, so its text wraps more; that is real and
             # is not divided back out.
-            side_room = max(36, (room - 18) // 2)
+            side_room = max(36, (room - 1.5 * size) / 2)
 
             def side(blocks, capacity):
                 probe = _Flow(capacity, 1)
@@ -413,15 +414,16 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
             return flow.total - before
         group = plans.get(id(node))
         if group and group[0][0].panel is not None:
+            min_fit = group[0][0].min_fit
             for row in group:
                 for pic in row:
                     if id(pic.node) in records:
-                        records[id(pic.node)]["pageFitMinScale"] = MIN_FIT
+                        records[id(pic.node)]["pageFitMinScale"] = min_fit
             caption = group[-1][-1].node.alt if group[0][0].panel else ""
             label = _lines(caption, room, 9) * 12 + 6 if caption else 0
             h = panel_height(group)
             remaining = height - flow.used - (36 if caption else 16)
-            if MIN_FIT * h <= remaining < h:
+            if min_fit * h <= remaining < h:
                 h = remaining
             flow.put(h + label, gap=gap)
             return flow.total - before

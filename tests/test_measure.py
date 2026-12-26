@@ -30,6 +30,20 @@ LONG_CODE = "x = abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabc
 
 
 class MeasureTest(unittest.TestCase):
+    def test_table_diagnostics_inside_columns_keep_source_order(self):
+        table = "| A | B |\n|---|---|\n| " + "列" * 26 + " | b |\n"
+        for theme in ("minimal", "beamer"):
+            with self.subTest(theme=theme), scratch() as tmp:
+                md = tmp / "columns.md"
+                head = f"---\ntitle: Demo\ntheme: {theme}\n---\n\n## Intro\n\n"
+                md.write_text(head + "::: columns\n\n" + table + "\n::: column-break\n\n"
+                              + table + "\n:::\n\nAfter\n\n" + table, encoding="utf-8")
+                plan = measure_document(md)
+                self.assertEqual([t["line"] for t in plan["tables"]], [10, 16, 24])
+                self.assertEqual([r["line"] for r in plan["risks"]
+                                  if r["code"] == "TABLE_TOO_WIDE"], [10, 16])
+                self.assertEqual(plan["estimatedPages"], 2 if theme == "beamer" else 1)
+
     def test_image_flow_agrees_with_real_pagination(self):
         set_cache_dir(REPO / ".typst" / "cache")
         img = "![Shot](wide.png)"

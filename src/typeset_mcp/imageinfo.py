@@ -7,9 +7,19 @@ import re
 import struct
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import unquote
 from xml.etree import ElementTree
 
 SUPPORTED_FORMATS = {"png", "jpg", "jpeg", "gif", "webp", "svg"}
+
+
+def local_image_path(base: Path, target: str) -> Path:
+    """Use the same one-pass URL decoding and literal fallback as the renderer."""
+    if "%" in target:
+        decoded = unquote(target)
+        if decoded != target and (base / decoded).is_file():
+            return base / decoded
+    return base / target
 
 
 def _sniff_format(data: bytes, fallback: str) -> str:
