@@ -21,6 +21,7 @@ jobs:
       - name: Rerun jobs that never got a runner
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           MAX_ATTEMPTS: "3"
         run: |
