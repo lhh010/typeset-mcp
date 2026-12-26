@@ -1,0 +1,53 @@
+name: retry-on-runner-shortage
+
+on:
+  workflow_run:
+    workflows: ["tests"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    # Only when the test run failed. A run that was itself a retry of a
+    # shortage must not trigger another one for ever, so the count of
+    # earlier attempts is read from the run's own history below.
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Rerun jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          MAX_ATTEMPTS: "3"
+        run: |
+          set -u
+          run="$RUN_ID"
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100")
+          # A job that was queued and never acquired has conclusion
+          # "cancelled" and an empty step list. A real failure, timeout
+          # or a test that hung has steps with results.
+          bad=$(echo "$jobs" | jq -r '.jobs[] | select(.conclusion != "success") | .conclusion')
+          [ -n "$bad" ] || { echo 'nothing to retry'; exit 0; }
+          if echo "$bad" | grep -qv '^cancelled$'; then
+            echo 'a job failed on its own; not a runner shortage:'
+            echo "$bad"
+            exit 0
+          fi
+          empty=$(echo "$jobs" | jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length')
+          cancelled=$(echo "$jobs" | jq '[.jobs[] | select(.conclusion == "cancelled")] | length')
+          if [ "$empty" != "$cancelled" ] || [ "$empty" = "0" ]; then
+            echo 'a cancelled job ran steps before it stopped; not a runner shortage'
+            exit 0
+          fi
+          attempts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.run_attempt')
+          echo "attempt $attempts of $MAX_ATTEMPTS"
+          if [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
+            echo "still no runner after $attempts attempts; leaving it for a person"
+            exit 0
+          fi
+          echo "rerunning $empty job(s) that never got a runner"
+          gh run rerun "$run" --failed
