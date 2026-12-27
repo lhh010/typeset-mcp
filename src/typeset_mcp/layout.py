@@ -20,6 +20,11 @@ LATIN_EM = 0.55  # rough advance of an average latin glyph
 CJK_EM = 1.0
 LINE_HEIGHT_EM = 1.8  # body line box: 0.8em leading plus paragraph spacing
 
+# About three ordinary styled rows. Avoid moving a large table wholesale.
+TABLE_TAIL_PT = 65
+TABLE_KEEP_FRACTION = .48
+TABLE_ROW_LIMIT_PT = 25
+
 KNOWN_THEMES = ("minimal", "report", "beamer", "homework", "academic")
 STYLES = ("classic", "modern", "editorial", "mono")
 PAPER_GUTTER_PT = 16

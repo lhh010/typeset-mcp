@@ -39,6 +39,7 @@ from .xref import convert_references
 from .imageinfo import probe_image
 from .gallery import DEFAULT_LAYOUT, plan_document, render_gallery
 from .layout import KNOWN_THEMES, PAPER_COLUMN_PT, PAPER_GUTTER_PT, STYLES, design, image_area
+from .layout import PAGE_HEIGHT_PT, TABLE_KEEP_FRACTION, TABLE_ROW_LIMIT_PT, TABLE_TAIL_PT
 
 IMAGE_CALL_RE = re.compile(r'#image\(\s*"([^"\n]+)"\s*(?:,\s*((?:[^(\)"\n]|"(?:\\.|[^"\\])*")*))?\)')
 # Skip quoted alt text when scanning the converter's named arguments.
@@ -458,6 +459,25 @@ def _modern_style_block(theme: str, accent: str, font_family: str, heading_rule:
     primary, bg = _THEME_COLORS.get(accent, _THEME_COLORS["blue"])
     # Slides have far more room, so every step is scaled up.
     slide = theme == "beamer"
+    table_anchor = ""
+    table_break = "natural.height > 180pt"
+    if theme not in ("beamer", "academic"):
+        # Capture the cursor outside layout(). Inside it, here() follows the
+        # table to the next page, oscillating between breaking and keeping.
+        table_anchor = "let origin = here().position().y\n    block(height: 0pt, below: 0pt)[]"
+        margin = (PAGE_HEIGHT_PT - image_area(theme)[1]) / 2
+        table_break = f"""{{
+        let room = if page.height == auto {{ 0pt }} else {{
+          page.height - {margin:.2f}pt - origin
+        }}
+        let tail = natural.height - room
+        // md2typst emits one table.header followed by row-major body cells.
+        // A short distance does not predict a row count for tall wrapped cells.
+        let rows = 1 + (it.children.len() - 1) / calc.max(1, it.columns.len())
+        let regular = natural.height <= rows * {TABLE_ROW_LIMIT_PT}pt
+        let fits-next = page.height != auto and natural.height <= (page.height - {2 * margin:.2f}pt) * {TABLE_KEEP_FRACTION}
+        natural.height > 180pt and not (regular and fits-next and tail > 0pt and tail <= {TABLE_TAIL_PT}pt)
+      }}"""
     chapter = 30 if slide else (16 if theme == "homework" else 22)
     section = 29 if slide else (13 if theme == "homework" else 15)
     sub = 19 if slide else 11.5
@@ -522,6 +542,7 @@ def _modern_style_block(theme: str, accent: str, font_family: str, heading_rule:
 #show table: it => {{
   v(0.9em)
   context {{
+    {table_anchor}
     // `layout` hands the available width to a callback as a dictionary.
     layout(avail => {{
       {TABLE_BREAK_RULE}
@@ -529,7 +550,7 @@ def _modern_style_block(theme: str, accent: str, font_family: str, heading_rule:
       let width = calc.min(natural.width + 0.1pt, avail.width)
       {"set align(center)" if slide else ""}
       // Move a short table as a unit, including its closing rule.
-      block(width: width, breakable: natural.height > 180pt, {{
+      block(width: width, breakable: {table_break}, {{
         {"align(left, it)" if slide else "it"}
         v(-0.55em)
         line(length: 100%, stroke: 0.7pt + ts-accent)

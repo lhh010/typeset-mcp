@@ -123,7 +123,10 @@ def measure_document(path: str) -> dict:
     CODE_LINE_TOO_LONG, and IMAGE_TOO_WIDE with line numbers. imageRows
     gives planned point sizes. Adaptive panels may shrink at the page
     boundary down to images[].pageFitMinScale of those sizes. See images[].parts
-    for split captures and manualBreaks for explicit page breaks.
+    for split captures and manualBreaks for explicit page breaks. contentKind
+    and estimatedInkHeightPt estimate raster legibility without OCR. Check
+    IMAGE_TEXT_SMALL at print size. recommendations suggests optional
+    frontmatter keys with reasons; no settings are changed.
     """
     return _measure_document(resolve(path))
 

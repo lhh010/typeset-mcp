@@ -178,6 +178,13 @@ a diagram or grid can shrink by up to 15% to stay with the text. If that
 would be insufficient, the figure moves as a unit. Explicit dimensions,
 slides, academic columns and split captures keep their own sizing rules.
 
+If an unsized standalone line diagram has small labels, the adaptive
+layout may use up to 78% of the body height. It respects the page width
+and the natural pixel size. A protected diagram moves instead of shrinking
+at a page break. For regular rows in styled single-column documents,
+a table up to 48% of the body height can move intact to avoid a short
+continuation of about three rows. Larger tables can still span pages.
+
 For a shared caption, put two to four images in consecutive paragraphs.
 Leave the earlier alt texts empty and label the last image.
 
@@ -202,6 +209,11 @@ PDF's page count for a hard page limit.
 
 Set explicit dimensions for individual exceptions. `measure_document`
 reports fitted sizes in `images` and gallery geometry in `imageRows`.
+Look for `contentKind`, `estimatedInkHeightPt` and `IMAGE_TEXT_SMALL`.
+Local pixel analysis estimates the height of printed letter strokes from
+repeated bands of edges. It cannot read the words or recover font sizes.
+`recommendations` lists optional frontmatter keys, suggested values and
+reasons. It leaves existing choices and the Markdown file untouched.
 
 ### Long screenshots and page review
 
@@ -217,8 +229,9 @@ reports fitted sizes in `images` and gallery geometry in `imageRows`.
 `audit_document` returns `quality.score` (0–100) for PDFs. The
 `deductions` array gives reason codes, affected page counts, up to twelve
 example pages and points per category. Document-level issues use page 0.
-The score is a review aid. It cannot judge the accuracy of captions, tiny
-text inside screenshots, or a publisher's layout requirements.
+The `layout-v2` score flags small raster labels, short table continuations,
+possible detached figure captions and unusually empty endings. These
+are review prompts. Inspect the pages before changing the document.
 
 ## Features
 

@@ -12,6 +12,7 @@ from pathlib import Path
 from md2typst.ast import Emphasis, HardBreak, Heading, Image, Paragraph, SoftBreak, Text
 
 from .imageinfo import local_image_path, probe_image
+from .imagecontent import MIN_INK_PT, inspect_image
 from .figures import KEY
 from .layout import PAGE_HEIGHT_PT, TEXT_WIDTH_PT, image_area
 from .longimages import StripPlan, materialize, plan_strips
@@ -164,6 +165,23 @@ def _adaptive_panels(doc, base, width, height, split_area):
             return
         pictures = [p for _, group in pending for p in group]
         budget = _height_budget(nodes, end - len(pending), end, height)
+        # Only a standalone diagram may borrow more vertical room. Never
+        # enlarge beyond natural size, or rescale terminal crops independently.
+        if len(pictures) == 1:
+            pic = pictures[0]
+            content = inspect_image(local_image_path(base, pic.node.url))
+            if content.kind == "diagram" and content.ink_px:
+                fit = min(1, width / pic.width, budget / pic.height)
+                target = MIN_INK_PT / (content.ink_px * .75)
+                if fit < target:
+                    budget = max(budget, min(height * .78, pic.height * target))
+                    rows = _panel_rows(pictures, width, budget, label)
+                    rows[0][0] = replace(rows[0][0], min_fit=1)
+                    block = Paragraph(children=(pic.node,))
+                    children.append(block)
+                    plans[id(block)] = rows
+                    pending.clear()
+                    return
         # A label supplies a caption, not a new scale. Defer a single
         # landscape crop to section fitting when the height cap cannot bind.
         if label and len(pictures) == 1:

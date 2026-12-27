@@ -12,7 +12,7 @@ from md2typst import ast
 
 from .covers import choose_layout
 from .gallery import DEFAULT_LAYOUT, panel_height
-from .layout import TEXT_WIDTH_PT, image_area
+from .layout import TABLE_KEEP_FRACTION, TABLE_ROW_LIMIT_PT, TABLE_TAIL_PT, TEXT_WIDTH_PT, image_area
 from .mdconvert import page_breaks
 
 
@@ -380,6 +380,14 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
             if isinstance(node, _Columns):
                 for inner, _, _ in node.left + node.right:
                     place(inner, max(36, (room - 1.5 * size) / 2), flow, counted=False)
+            elif not isinstance(node, ast.Table):
+                # Slide pagination uses headings, but label readability still
+                # depends on author-specified image sizes and column widths.
+                for img in _images(node):
+                    if id(img) not in pictures and id(img) in records:
+                        record = records[id(img)]
+                        w, h = _image_size(img, record, room, height, size)
+                        record.update(fitWidthPt=round(w, 2), fitHeightPt=round(h, 2))
             return 0.0
         pending = False
         before = flow.total
@@ -449,8 +457,14 @@ def estimate_pages(doc, settings, geo, plans, images, table_lines):
             above = (10 if paper else (22, 17, 13)[level] if styled else 14)
             flow.put(font * _lines(_inline(node), room, font), gap=above, keep=2 * leading)
         elif isinstance(node, ast.Table):
-            if styled and sum(rows) <= 180:
-                flow.put(sum(rows), gap=gap)
+            total = sum(rows)
+            tail = total + flow.used + (gap if flow.used else 0) - flow.height
+            protect_tail = (styled and not paper and total <= height * TABLE_KEEP_FRACTION
+                            and total <= len(rows) * TABLE_ROW_LIMIT_PT
+                            and 0 < tail <= TABLE_TAIL_PT)
+            info["keepTogether"] = styled and (total <= 180 or protect_tail)
+            if info["keepTogether"]:
+                flow.put(total, gap=gap)
             else:
                 flow.put(rows[0], gap=gap, keep=rows[1] if len(rows) > 1 else 0)
                 for row in rows[1:]:

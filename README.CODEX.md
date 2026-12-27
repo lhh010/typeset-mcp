@@ -1,12 +1,12 @@
 # typeset-mcp 项目交接与历史
 
-本次交接以 `v0.5.8` 为基准。早期的 78 项测试和三项实战任务已归入历史。接手时先核对工作树、版本和 MCP 进程，避免把旧任务当成待办。
+本次交接以 `v0.5.9` 为基准。早期的 78 项测试和三项实战任务已归入历史。接手时先核对工作树、版本和 MCP 进程，避免把旧任务当成待办。
 
 ## 接手时先确认
 
 - 在工作区的 `typeset-mcp/` 子目录执行 Git 和测试命令。源码在 `src/typeset_mcp/`，测试在 `tests/`，本地实测输出在仓库外的 `../field-test/codex/`。
 - 先运行 `git status -sb`、`git describe --tags --long` 和 `git diff --stat`。保留已有改动。开发任务可按要求修改源码，纯文档实测只操作副本。
-- [GitHub 主分支](https://github.com/lhh010/typeset-mcp/tree/main)、[PyPI 0.5.8](https://pypi.org/project/typeset-mcp/0.5.8/) 和 [GitHub Release v0.5.8](https://github.com/lhh010/typeset-mcp/releases/tag/v0.5.8) 对应同一发布提交。发布前以 `git describe --tags --long` 和 PyPI 版本为准。
+- 发布前核对 `git describe --tags --long`、[GitHub 主分支](https://github.com/lhh010/typeset-mcp/tree/main)、[PyPI](https://pypi.org/project/typeset-mcp/) 和 [GitHub Release](https://github.com/lhh010/typeset-mcp/releases/latest)。主分支可能领先于发布版本。
 - `ccbe05e` 增加表头竖线诊断和内置数学符号编译测试。`0fdc4a1` 增加 CI 重试：只有所有未成功作业都因未获得执行器而取消且没有执行步骤时才重跑，最多三次尝试。
 - 0.5.8 还包含自适应图片倍率一致性、编码图片路径、平衡分页候选报告、列内表格诊断顺序、全代码单元格表格识别，以及多语料基准重建工具。
 
@@ -23,6 +23,7 @@
 | 0.5.6 | 修正并排内容高度计算与页码误判为孤立标题的问题。 |
 | 0.5.7 | 改进代码块底色和表格识别，随包提供的 mitex 升至 0.2.8。 |
 | 0.5.8 | 表头数学竖线诊断、符号全量编译测试、CI 容量不足重试、自适应图片倍率、编码图片路径、平衡分页候选报告、列内表格诊断和全代码单元格表格识别；基准工具支持多语料。 |
+| 0.5.9 | 增加本地图像分析、线图自适应放大、小字提示、短续表保护和排版建议。PDF 评分升级到 `layout-v2`。 |
 
 ## 开发和验证
 
@@ -33,7 +34,7 @@ uv sync
 uv run python -X utf8 -m unittest discover -s tests
 ```
 
-本次在 Windows、Python 3.13 下使用仓库虚拟环境运行完整测试，312 项全部通过，用时 167.768 秒。另用 31 份脱敏真实文档回归，共 463 页全部编译成功，质量分均为 100。
+0.5.9 开发期间在 Windows、Python 3.13 下通过 322 项测试。5 份脱敏报告共 86 页，73 张图均已嵌入，未发现审计错误或页面越界。图中文字的笔画高度由像素特征估计，需结合实际页面判断。新旧评分规则不同，分数不宜直接比较。
 
 - 图像布局从 `gallery.py` 和 `mdconvert.py` 入手，同步检查 `measure.py`、`pageestimate.py` 和项目构建入口 `project.py`。用 `tests/test_layout_options.py` 比较计划尺寸和 PDF 中的实际边界。
 - 表格相关问题分别检查 `mdlint.py` 的输入诊断、`tablewidth.py` 的列宽以及 `audit.py` 的成品检查。估算回归见 `tests/test_page_estimate_bias.py`。

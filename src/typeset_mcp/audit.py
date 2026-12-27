@@ -19,6 +19,7 @@ from pathlib import Path
 from pypdf import PdfReader
 
 from .errors import TypesetError
+from .imagecontent import MIN_INK_PT
 from .quality import page_geometry, quality_score
 from .layout import CJK_EM, LATIN_EM, MARGIN_X_PT
 
@@ -556,14 +557,61 @@ def _link_stats(reader: PdfReader, page) -> tuple[int, int, list[str]]:
     return internal, external, broken
 
 
+def _short_continuation(table, previous, following):
+    """Confirm a repeated header and 1–3 aligned data rows at the next page top.
+
+    A header plus one row is too small to detect as a standalone table.
+    Match column positions and text against the previous page instead.
+    """
+    if table["lastYTop"] < previous["height"] * .85 or table["rows"] < 4:
+        return 0
+    header = sorted((r["x"], r["text"].strip()) for r in previous["runs"]
+                    if abs(r["yTop"] - table["firstYTop"]) < 2 and r["text"].strip())
+    if len(header) != table["columns"]:
+        return 0
+    lines = []
+    for run in sorted(following["runs"], key=lambda r: r["yTop"]):
+        y = run["yTop"]
+        if y < following["height"] * .07 or not run["text"].strip():
+            continue
+        if not lines or y - lines[-1][0] > 2:
+            lines.append((y, []))
+        lines[-1][1].append((run["x"], run["text"].strip()))
+    if not lines or lines[0][0] > following["height"] * SPLIT_TOP:
+        return 0
+    count = 0
+    for index, (y, row) in enumerate(lines):
+        row.sort()
+        if len(row) != len(header) or any(abs(a[0]-b[0]) > 3 for a, b in zip(row, header)):
+            break
+        if index == 0:
+            if any(a[1] != b[1] for a, b in zip(row, header)):
+                return 0
+        else:
+            if y - lines[index - 1][0] > table["rowPitchPt"] * 1.6:
+                break
+            count += 1
+            if count > 3:
+                return 0
+    return count
+
+
 def audit_pdf(path: Path) -> dict:
     """Audit a built PDF and return findings plus metrics."""
     reader = _open(path)
     findings: list[PdfFinding] = []
     try:
-        geometry = page_geometry(path)
+        geometry = page_geometry(path, check_images=True)
     except (OSError, RuntimeError, ValueError):
         geometry = []
+    for page in geometry:
+        small = [h for h in page["inkHeightsPt"] if h < MIN_INK_PT]
+        if small:
+            findings.append(PdfFinding(
+                "IMAGE_TEXT_SMALL", "advisory", page["page"],
+                f"{len(small)} raster image(s) with possible small labels, estimated ink height as low as {min(small):.1f}pt",
+                "Inspect at print size. Enlarge the image or add a detail view. This is a pixel estimate, not a font measurement.",
+            ))
     body_sizes: Counter[float] = Counter()
     page_walks: list[dict] = []
     fonts_by_name: dict[str, dict] = {}
@@ -615,6 +663,19 @@ def audit_pdf(path: Path) -> dict:
     for number, walk in enumerate(page_walks, start=1):
         width, height = walk["width"], walk["height"]
         runs = walk["runs"]
+        if (number > 1 and geometry and geometry[number - 2]["imageAtFoot"]
+                and not geometry[number - 1]["landscape"]):
+            top = [r for r in runs if .07 * height <= r["yTop"] <= .16 * height]
+            if top:
+                first_y = min(r["yTop"] for r in top)
+                line = "".join(r["text"] for r in sorted(top, key=lambda r: r["x"])
+                               if r["yTop"] - first_y < 2)
+                if re.match(r"^\s*(?:图|Fig\.?|Figure)\s*\d+(?:[.-]\d+)*\s*[:：]", line, re.I):
+                    findings.append(PdfFinding(
+                        "DETACHED_FIGURE_CAPTION", "advisory", number,
+                        "possible figure caption at page top after a bottom-of-page image",
+                        "Keep the caption and image in one labelled figure.",
+                    ))
         background = walk["background"] or (1.0, 1.0, 1.0)
         internal, external, broken_names = _link_stats(reader, reader.pages[number - 1])
         links_internal += internal
@@ -758,9 +819,18 @@ def audit_pdf(path: Path) -> dict:
     for index in range(len(all_page_tables) - 1):
         current_tables = all_page_tables[index]
         following_tables = all_page_tables[index + 1]
-        if not current_tables or not following_tables:
+        if not current_tables:
             continue
         last = current_tables[-1]
+        tail = _short_continuation(last, page_walks[index], page_walks[index + 1])
+        if tail:
+            findings.append(PdfFinding(
+                "SHORT_TABLE_CONTINUATION", "advisory", index + 2,
+                f"repeated header with only {tail} aligned data row(s) after a page break",
+                "Consider moving the table together or rebalancing the preceding text.",
+            ))
+        if not following_tables:
+            continue
         first = following_tables[0]
         height_current = page_walks[index]["height"]
         height_next = page_walks[index + 1]["height"]
@@ -811,6 +881,8 @@ def audit_pdf(path: Path) -> dict:
             "bodySizePt": body_size,
             "fonts": sorted(fonts_by_name.values(), key=lambda f: f["name"]),
             "tableGeometry": table_geometry,
+            "imageInkHeightsPt": [{"page": p["page"], "heights": p["inkHeightsPt"]}
+                                  for p in geometry if p["inkHeightsPt"]][:32],
             "linksInternal": links_internal,
             "linksExternal": links_external,
             "bottomSmallChars": bottom_small_chars,

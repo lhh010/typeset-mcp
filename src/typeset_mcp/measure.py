@@ -20,6 +20,7 @@ from md2typst.image_attrs import fold_image_attrs
 
 from .errors import TypesetError
 from .imageinfo import local_image_path, probe_image
+from .imagecontent import MIN_INK_PT, inspect_image
 from .gallery import DEFAULT_LAYOUT, describe, plan_document
 from .pageestimate import estimate_pages
 from .layout import (
@@ -159,6 +160,30 @@ def _measure_images(body: str, base: int, doc_dir: Path, geo: dict) -> list[dict
     return images
 
 
+def _recommendations(settings, stats, theme, pages, images, tables):
+    """Explain optional frontmatter choices; never replace explicit settings."""
+    result = []
+
+    def suggest(key, value, reason):
+        if key not in settings:
+            result.append(dict(key=key, value=value, reason=reason))
+
+    if settings.get("title") or stats.get("h1"):
+        if settings.get("abstract") or settings.get("affiliation") and settings.get("keywords"):
+            suggest("theme", "academic", "Paper metadata is present. Check wide figures in two columns.")
+        elif pages >= 4 and stats.get("headings", 0) >= 3:
+            suggest("theme", "report", "A long sectioned document can use a cover and contents page.")
+    if theme == "beamer":
+        return result
+    if pages >= 3 and (tables or images or stats.get("headings", 0) >= 3):
+        suggest("pagination", "balanced", "Compare three spacings to reduce short pages around blocks.")
+    if pages >= 8 and stats.get("headings", 0) >= 4 and theme in ("minimal", "report"):
+        suggest("runningHeader", True, "Show the current section above long runs of body text.")
+    if theme != "academic" and sum(not i["explicitSize"] for i in images) >= 2:
+        suggest("imageLayout", "adaptive", "Keep related screenshots at a common scale and group anonymous panels.")
+    return result
+
+
 def measure_document(path: Path) -> dict:
     """Estimate layout risks in a Markdown document before compiling."""
     report = validate_markdown(path)
@@ -211,11 +236,24 @@ def measure_document(path: Path) -> dict:
         if image["fits"] is False
     ]
     for image in images:
-        if not image.get("widthPx") or not image.get("heightPx") or image["explicitSize"]:
+        if not image.get("widthPx") or not image.get("heightPx"):
             continue
         ratio = image.get("pointsPerPixel", image["fitWidthPt"] / image["widthPx"])
+        if image["explicitSize"]:
+            ratio = min(ratio, image["fitHeightPt"] / image["heightPx"])
+        content = inspect_image(local_image_path(path.parent, image["path"]))
+        image["contentKind"] = content.kind
+        ink = content.ink_height(ratio * image.get("pageFitMinScale", 1))
+        if ink is not None:
+            image["estimatedInkHeightPt"] = ink
+            if ink < MIN_INK_PT:
+                risks.append({"code": "IMAGE_TEXT_SMALL", "line": image["line"], "path": image["path"],
+                              "estimatedInkHeightPt": ink,
+                              "hint": "Check labels at print size. Consider a larger view or a separate detail panel."})
+        if image["explicitSize"]:
+            continue
         image["pointsPerPixel"] = round(ratio, 5)
-        if ratio < .25 or (min(image["fitWidthPt"], image["fitHeightPt"]) < 72 and ratio < .5):
+        if ink is None and (ratio < .25 or (min(image["fitWidthPt"], image["fitHeightPt"]) < 72 and ratio < .5)):
             risks.append({"code": "IMAGE_DETAIL_RISK", "line": image["line"], "path": image["path"],
                           "hint": "Check text at print size. Consider splitting a long screenshot or adding a detail view."})
     return {
@@ -230,4 +268,5 @@ def measure_document(path: Path) -> dict:
         "images": images,
         "imageRows": rows,
         "risks": risks,
+        "recommendations": _recommendations(settings, report.get("stats", {}), theme, pages, images, tables),
     }

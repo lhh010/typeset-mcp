@@ -27,6 +27,9 @@ means the server could not complete the check.
    image rows, table rows and text in reading order. Check `tables[].rows`
    (header included) and `estHeightPt` for tall tables. Confirm any page
    limit with the compiled PDF, especially for floats or custom styles.
+   Read `recommendations` for optional theme, pagination, running header
+   and image layout choices. Each item gives a key, value and reason.
+   Values already supplied by frontmatter or project settings are omitted.
 3. `typeset_document` — validates again, then builds
    `<stem>.build.typ` and `<stem>.build.pdf` beside the document. The
    generated Typst source is readable; inspect it when a compile fails.
@@ -77,7 +80,14 @@ keys.
   Short-page checks skip the first and last pages, landscape layouts and
   recognised contents pages. They use the lowest text or raster image in
   the body. Check `geometryChecked` before relying on these measurements.
-  Always inspect diagrams and image readability directly.
+  In `layout-v2`, a repeated header with just one to three aligned rows
+  and a possible detached caption each cost four points per affected page.
+  Small raster labels cost two. A final text-only page below 15% depth in
+  a document of at least three pages costs two, excluding blank pages,
+  landscape and recognised contents pages. Inspect those pages directly.
+  Raster estimates use pixel patterns locally without OCR. Each image is
+  limited to 16 megapixels and PDF inspection has a 120 megapixel budget.
+  Check rotated images, vector diagrams and uncertain detections by eye.
 - An advisory is a risk signal, not a failure. Chasing every advisory
   burns turns; chase the ones that name real reader pain.
 - Re-run only what changed: content edits mean `typeset_document` then

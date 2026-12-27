@@ -54,6 +54,17 @@ pages to 55–65% of the page body, depending on neighbouring text. A figure
 can shrink a further 15% near a page boundary. In `measure_document`, use
 `pageFitMinScale` as the lower bound relative to the planned dimensions.
 
+For a standalone raster diagram with small labels, adaptive layout may
+raise that limit to 78% and keep the resulting size at the page boundary.
+Explicit dimensions and shared-caption grids retain their own rules.
+Look for `images[].contentKind` (`diagram`, `text`, `continuous-tone`,
+`icon`, or `unknown`). These are local visual estimates. A continuous-tone
+image may be a photograph or a screenshot of a scene.
+`estimatedInkHeightPt` estimates the visible height of repeated letter-like
+shapes at the smallest planned scale. The estimate is omitted when there
+is too little evidence. An `IMAGE_TEXT_SMALL` warning below 5pt suggests
+checking the diagram at print size or adding a separate enlarged view.
+
 To present a set of two to four related images under one caption, leave
 the first alt texts empty, then put the common caption and label on the
 last one, e.g. `![Model outputs](last.png){#fig-results}`. Keep them in
@@ -133,6 +144,10 @@ force empty pages. Fenced code and inline examples stay literal.
 It never changes the font size or an author's specified image dimensions.
 The default is `normal`. Slides retain their section breaks. Short styled
 tables up to 180pt high move together, while longer tables may span pages.
+For regular rows averaging at most 25pt, a styled single-column table up
+to 48% of the usable height also stays together if at most 65pt would
+spill to the next page. Tables with images and tall wrapped cells can
+still flow. The estimator reports `tables[].keepTogether` for body tables.
 
 ## Academic papers
 
