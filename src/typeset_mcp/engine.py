@@ -20,9 +20,10 @@ from pypdf import PdfReader
 from .errors import TypesetError
 from .imagefetch import localize_images
 from .imageresize import batch_optimize
-from .mdconvert import markdown_to_typst, relocate_image_paths
+from .mdconvert import TABLE_SPACING_SLOT, markdown_to_typst, relocate_image_paths
 from .mdlint import validate_markdown
 from .nbsp import loosen_lists
+from .pageindex import indexed_source, index_settings_error, verify_index
 from .publish import _fingerprint
 from .quality import near_empty_pages, page_geometry, pagination_cost, sparse_pages
 
@@ -97,6 +98,30 @@ def compile_pdf(
 
 
 def compile_layout(source: str, typ: Path, pdf: Path, root: Path, settings: dict) -> dict:
+    """Build the index only after the final body pagination is known."""
+    if error := index_settings_error(settings):
+        raise TypesetError("INVALID_PAGE_INDEX", error)
+    result = _compile_body(source, typ, pdf, root, settings)
+    if not settings.get("pageIndex"):
+        return result
+    winner = typ.read_text(encoding="utf-8")
+    indexed, info = indexed_source(winner, pdf, settings)
+    with tempfile.TemporaryDirectory(dir=pdf.parent) as scratch:
+        output = Path(scratch) / "indexed.pdf"
+        try:
+            typ.write_text(indexed, encoding="utf-8")
+            final = compile_pdf(typ, output, root=root)
+            verify_index(output, info)
+            output.replace(pdf)
+        except Exception:
+            typ.write_text(winner, encoding="utf-8")
+            raise
+    result["ms"] += final["ms"]
+    result.update(bytes=final["bytes"], pageIndex=info)
+    return result
+
+
+def _compile_body(source: str, typ: Path, pdf: Path, root: Path, settings: dict) -> dict:
     """Compare line spacing options using actual output, keeping the winning draft pair."""
     typ.write_text(source, encoding="utf-8")
     result = compile_pdf(typ, pdf, root=root)
@@ -106,10 +131,13 @@ def compile_layout(source: str, typ: Path, pdf: Path, root: Path, settings: dict
     best = pagination_cost(baseline)
 
     def summary(name, pages):
+        sparse = sparse_pages(pages)
+        short = set(sparse)
         return dict(name=name, pages=len(pages), overflowPages=sum(p["overflow"] for p in pages),
-                    nearEmptyPages=near_empty_pages(pages), sparsePages=sparse_pages(pages))
+                    nearEmptyPages=near_empty_pages(pages), sparsePages=sparse,
+                    sparseDepths=[p["depth"] for p in pages if p["page"] in short])
 
-    report = dict(selected="normal", attempts=1, beforePages=len(baseline),
+    report = dict(selected="normal", selectedPages=len(baseline), attempts=1, beforePages=len(baseline),
                   beforeSparse=sparse_pages(baseline), afterSparse=sparse_pages(baseline),
                   candidates=[summary("normal", baseline)])
     result["pagination"] = report
@@ -118,17 +146,36 @@ def compile_layout(source: str, typ: Path, pdf: Path, root: Path, settings: dict
     paper = settings.get("theme") == "academic"
     variants = [("compact", .50, .48), ("open", .60, .62)] if paper else [
         ("compact", .68, .56), ("open", .87, .78)]
+    slot = "// typeset-mcp pagination slot"
+
+    def trials():
+        if slot not in source:
+            return
+        for name, leading, spacing in variants:
+            rule = f"#set par(leading: {leading}em, spacing: {spacing}em)"
+            yield name, source.replace(slot, rule, 1)
+
+        # The caller has compared the three ordinary layouts by now. Preserve
+        # the winning line spacing and give its paragraphs or long tables
+        # more breathing room only if an interior page still looks short.
+        if not report["afterSparse"] or TABLE_SPACING_SLOT not in source:
+            return
+        if report["selected"] == "compact":
+            trial = source.replace(slot, "#set par(leading: 0.68em, spacing: 0.68em)", 1)
+        elif "#table(" in winner:
+            trial = winner
+        else:
+            return
+        report["refinedFrom"] = report["selected"]
+        yield "relaxed", trial.replace(TABLE_SPACING_SLOT, "let ts-relax-tables = true", 1)
+
     # Keep source-relative links working by compiling at the real source path.
     # Trial PDFs stay private until a candidate wins. Explicit stylesheets
     # come after the insertion point and retain their precedence.
     winner = source
     with tempfile.TemporaryDirectory(dir=pdf.parent) as scratch:
         try:
-            for name, leading, spacing in variants:
-                rule = f"#set par(leading: {leading}em, spacing: {spacing}em)"
-                trial = source.replace("// typeset-mcp pagination slot", rule, 1)
-                if trial == source:
-                    break
+            for name, trial in trials():
                 typ.write_text(trial, encoding="utf-8")
                 output = Path(scratch) / f"{name}.pdf"
                 report["attempts"] += 1
@@ -141,11 +188,12 @@ def compile_layout(source: str, typ: Path, pdf: Path, root: Path, settings: dict
                 result["ms"] += candidate["ms"]
                 report["candidates"].append(summary(name, pages))
                 cost = pagination_cost(pages)
-                if cost < best and len(pages) <= len(baseline):
+                limit = report["selectedPages"] if name == "relaxed" else len(baseline)
+                if cost < best and len(pages) <= limit:
                     output.replace(pdf)
                     winner, best = trial, cost
                     result["bytes"] = candidate["bytes"]
-                    report.update(selected=name, afterSparse=sparse_pages(pages))
+                    report.update(selected=name, selectedPages=len(pages), afterSparse=sparse_pages(pages))
         finally:
             typ.write_text(winner, encoding="utf-8")
     return result

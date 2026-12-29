@@ -101,6 +101,9 @@ def typeset_document(path: str) -> dict:
     C uses a dark background. Unsized screenshots share a scale by section.
     Use longImages: split to paginate scrolling captures or put ::: pagebreak
     in its own paragraph to start a new page.
+    Set pageIndex: true to append linked entries for each physical page.
+    indexSummaries and indexBacklinks default to true. Use pageSummaries
+    to replace automatic excerpts with author-written text by page number.
 
     Runs validation first and refuses to build while error findings
     exist (re-run validate_document for the list). Writes the draft pair
@@ -127,7 +130,8 @@ def measure_document(path: str) -> dict:
     for split captures and manualBreaks for explicit page breaks. contentKind
     and estimatedInkHeightPt estimate raster legibility without OCR. Check
     IMAGE_TEXT_SMALL at print size. recommendations suggests optional
-    frontmatter keys with reasons; no settings are changed.
+    frontmatter keys with reasons; no settings are changed. estimatedPages
+    includes estimatedIndexPages when pageIndex is enabled.
     """
     return _measure_document(resolve(path))
 

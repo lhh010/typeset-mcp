@@ -4,13 +4,14 @@ import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pypdfium2 as pdfium
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
 
 from typeset_mcp.audit import audit_pdf
-from typeset_mcp.engine import set_cache_dir, typeset_markdown
+from typeset_mcp.engine import compile_layout, set_cache_dir, typeset_markdown
 from typeset_mcp.mdconvert import markdown_to_typst
 from typeset_mcp.mdlint import validate_markdown
 from typeset_mcp.measure import measure_document
@@ -333,6 +334,53 @@ class LayoutOptionsTest(unittest.TestCase):
         self.assertEqual(near_empty_pages(compact), [])
         normal[1]["overflow"] = True
         self.assertGreater(pagination_cost(normal), pagination_cost(short))
+
+    def test_relaxed_table_keeps_header_rows_and_manual_break(self):
+        settings = {"lang": "en", "style": "modern", "pagination": "balanced"}
+        front = markdown_to_typst("Introduction.", settings, self.root)
+        rows = "".join(f"[Item {i}], [Action {i} #linebreak() Note]," for i in range(27))
+        source = (front + "\n#pagebreak()\n#table(columns: (160pt, 260pt),"
+                  "table.header([Key],[Description])," + rows +
+                  ")\n#pagebreak(weak: true)\nClosing.")
+        typ, pdf = self.root / "book.typ", self.root / "book.pdf"
+        info = compile_layout(source, typ, pdf, self.root, settings)["pagination"]
+        self.assertEqual(info["selected"], "relaxed")
+        self.assertEqual(info["selectedPages"], 4)
+        self.assertEqual(info["attempts"], 4)
+        self.assertLess(info["candidates"][0]["sparseDepths"][0],
+                        page_geometry(pdf)[2]["depth"])
+        self.assertIn("let ts-relax-tables = true", typ.read_text("utf-8"))
+        pages = [p.extract_text() for p in PdfReader(pdf).pages]
+        self.assertEqual(len(pages), 4)
+        self.assertEqual(sum(p.count("Action") for p in pages), 27)
+        for page in pages[1:3]:
+            self.assertIn("Description", page)
+        self.assertIn("Closing", pages[-1])
+        self.assertNotIn("Action", pages[-1])
+
+    def test_refinement_does_not_spend_a_saved_page(self):
+        def pages(*depths):
+            return [dict(page=i, depth=d, contents=False, landscape=False, overflow=False)
+                    for i, d in enumerate(depths, 1)]
+
+        self.write("style: modern\npagination: balanced", "Introduction.\n\n::: pagebreak\n\nEnd.")
+        # An extra sheet would win the ordinary cost comparison by removing
+        # a near-empty interior. The optional refinement cannot add a sheet.
+        ordinary = pages(.9, .1, .1, .8)
+        compact = pages(.9, .1, .8)
+        relaxed = pages(.9, .8, .8, .8)
+        self.assertLess(pagination_cost(relaxed), pagination_cost(compact))
+        with patch("typeset_mcp.engine.page_geometry",
+                   side_effect=[ordinary, compact, ordinary, relaxed]):
+            result = typeset_markdown(self.md)
+        info = result["pagination"]
+        self.assertEqual(info["refinedFrom"], "compact")
+        self.assertEqual(info["selected"], "compact")
+        self.assertEqual(info["selectedPages"], 3)
+        self.assertEqual(info["candidates"][-1]["name"], "relaxed")
+        typ = Path(result["typstSource"]).read_text("utf-8")
+        self.assertIn("spacing: 0.56em", typ)
+        self.assertIn("let ts-relax-tables = false", typ)
 
     def test_academic_manifest_compiles(self):
         dest = self.root / "project"

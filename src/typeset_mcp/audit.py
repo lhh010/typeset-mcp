@@ -735,6 +735,9 @@ def audit_pdf(path: Path) -> dict:
                 )
         # detect cross-reference syntax leakage in rendered text
         full_text = " ".join(run["text"] for run in runs)
+        if (geometry and internal and re.match(r"^(逐页索引|Page index)\s*\d+\s*–\s*\d+", full_text)
+                and re.search(r"(逐页索引|Page index)\s*\d+\s*/\s*\d+\s*$", full_text)):
+            geometry[number - 1]["indexSheet"] = True
         if re.search(r"{{@[a-zA-Z0-9_-]+}}", full_text):
             findings.append(
                 PdfFinding(

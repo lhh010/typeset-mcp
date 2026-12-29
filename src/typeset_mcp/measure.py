@@ -23,6 +23,7 @@ from .imageinfo import local_image_path, probe_image
 from .imagecontent import MIN_INK_PT, inspect_image
 from .gallery import DEFAULT_LAYOUT, describe, plan_document
 from .pageestimate import estimate_pages
+from .pageindex import index_capacity
 from .layout import (
     BEAMER_BODY_SIZE_PT,
     BEAMER_CODE_SIZE_PT,
@@ -215,6 +216,10 @@ def measure_document(path: Path) -> dict:
                      if id(node) in plans and (mode in ("auto", "pairs")
                                                or plans[id(node)][0][0].panel is not None)})
     pages, manual, tables = estimate_pages(doc, settings, geo, plans, images, _table_lines(body, base))
+    index_pages = 0
+    if settings.get("pageIndex") is True:
+        rows = index_capacity(settings)
+        index_pages = (pages + rows - 1) // rows
     risks = [
         {
             "code": "TABLE_TOO_WIDE",
@@ -261,7 +266,8 @@ def measure_document(path: Path) -> dict:
         "validationOk": report["ok"],
         "theme": theme,
         "textWidthPt": geo["textWidthPt"],
-        "estimatedPages": pages,
+        "estimatedPages": pages + index_pages,
+        **({"estimatedIndexPages": index_pages} if index_pages else {}),
         "manualBreaks": manual,
         "tables": tables,
         "codeBlocks": code_blocks,

@@ -141,13 +141,16 @@ def quality_score(pages, findings):
     deduct("FOOTNOTE_TOO_SMALL", matches("FOOTNOTE_TOO_SMALL"), 4, 8)
     deduct("ORPHAN_HEADING", matches("ORPHAN_HEADING"), 5, 15)
     deduct("TABLE_BEYOND_TEXT_AREA", matches("TABLE_BEYOND_TEXT_AREA"), 4, 16)
-    sparse = set(sparse_pages(pages)) - set(matches("BLANK_PAGE"))
+    # An appended navigation sheet should not turn the original ending into
+    # a short interior or incur a sparse-page deduction of its own.
+    body = [p for p in pages if not p.get("indexSheet")]
+    sparse = set(sparse_pages(body)) - set(matches("BLANK_PAGE"))
     deduct("SHORT_INTERIOR_PAGE", sparse, 3, 12)
     deduct("SHORT_TABLE_CONTINUATION", matches("SHORT_TABLE_CONTINUATION"), 4, 12)
     deduct("IMAGE_TEXT_SMALL", matches("IMAGE_TEXT_SMALL"), 2, 8)
     deduct("DETACHED_FIGURE_CAPTION", matches("DETACHED_FIGURE_CAPTION"), 4, 12)
-    if len(pages) >= 3 and pages[-1]["page"] in near_empty_pages(pages):
-        last = pages[-1]
+    if len(body) >= 3 and body[-1]["page"] in near_empty_pages(body):
+        last = body[-1]
         if not last.get("images") and last["page"] not in matches("BLANK_PAGE"):
             deduct("NEAR_EMPTY_ENDING", [last["page"]], 2, 2)
     return {

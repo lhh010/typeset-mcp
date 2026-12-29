@@ -25,6 +25,7 @@ from .citations import BIB_STYLES
 from .imageinfo import SUPPORTED_FORMATS, local_image_path, probe_image
 from .layout import TEXT_WIDTH_PT
 from .projectconfig import load_project_config
+from .pageindex import index_settings_error
 from .layout import KNOWN_THEMES
 
 KNOWN_FRONTMATTER: dict[str, str] = {
@@ -47,6 +48,10 @@ KNOWN_FRONTMATTER: dict[str, str] = {
     "coverImage": "str",
     "environment": "str",
     "outline": "bool",
+    "pageIndex": "bool",
+    "indexSummaries": "bool",
+    "indexBacklinks": "bool",
+    "pageSummaries": "map",
     "cjkSpacing": "bool",
     "runningHeader": "bool",
     "abstract": "str",
@@ -185,6 +190,10 @@ def validate_markdown(path: Path) -> dict:
             )
 
     settings = {**config, **frontmatter}
+    if error := index_settings_error(settings):
+        if not any(f.code == "FRONTMATTER_TYPE" for f in findings):
+            findings.append(Finding("INVALID_PAGE_INDEX", "error", 1, error,
+                                    "Use true or false for switches and a page-to-text map for pageSummaries."))
     if settings.get("theme") == "report":
         cover = str(settings.get("cover", "formal")).strip()
         if cover.upper() not in COVER_ALIASES and cover.lower() not in COVER_LAYOUTS:

@@ -156,6 +156,43 @@ Modern documents support GitHub-style alerts. The five labels are
 > Review the rendered pages before publishing.
 ```
 
+### A clickable index for every page
+
+Try [the page index example](examples/page-index.md) to compare automatic
+excerpts with author-written summaries.
+
+Set `pageIndex: true` in Markdown frontmatter, `typeset.yaml` or a book
+manifest. The default is off. The index follows the document, so existing
+page numbers stay in place. Click any row to open that page. The small
+**Page index** link at the top left returns to the right index sheet.
+The PDF bookmarks include the start of the index.
+
+```yaml
+pageIndex: true
+indexSummaries: true
+indexBacklinks: true
+pageSummaries:
+  3: "The timing diagram shows which steps run once per frame."
+```
+
+- Set `indexSummaries: false` for a compact list of page numbers and titles.
+- Set `indexBacklinks: false` to keep the original page margins clear.
+- Both switches default to true when the index is on. The chapter
+  `outline` remains independent. Set `pageIndex: false` to disable the entire feature.
+
+Entries use local text extraction and PDF headings. The tool sends no
+text to a summarization service and does no OCR. Automatic excerpts can
+miss the main point on pages with tables, code, or many figures. Use
+`pageSummaries` to supply concise plain text for any of those pages.
+Number physical PDF pages from one, including the cover and outline.
+Check overrides again after reflow. Text that exceeds two lines is shortened.
+
+The index needs one extra compile after layout selection. The build
+receipt includes `pageIndex.sourcePages`, `firstPage`, `pages`, `links`
+and `returnLinks`. The final `pages` and `estimatedPages` totals include
+the appendix. A custom page foreground may hide return links. The build
+checks the PDF destinations and reports a missing link before publication.
+
 ### Planning a paper or image-rich report
 
 For a paper, try [the Markdown example](examples/academic.md) or run
@@ -170,7 +207,7 @@ two-column design. Check the venue's requirements before a submission.
 | `imageLayout: single` | Keep the previous section-based scale without adaptive grouping or page-end shrinking. |
 | `imageLayout: auto` | Size standalone images from their aspect ratios. Keep large screenshots legible and pair compatible neighbours. |
 | `imageLayout: pairs` | Place two consecutive unsized images per row, with numbered alt text. |
-| `pagination: balanced` | For multipage documents, compare up to three real builds and keep the best draft pair. |
+| `pagination: balanced` | Compare normal, compact and open spacing. A styled single-column document with a sparse interior page may get one extra pass. |
 
 On single-column pages, adaptive sizing reserves **55–65% of the body
 height** as the upper limit for ordinary diagrams. Each adjacent paragraph
@@ -215,6 +252,17 @@ Local pixel analysis estimates the height of printed letter strokes from
 repeated bands of edges. It cannot read the words or recover font sizes.
 `recommendations` lists optional frontmatter keys, suggested values and
 reasons. It leaves existing choices and the Markdown file untouched.
+
+### Reducing gaps before page breaks
+
+With `pagination: balanced`, look at `pagination.candidates`. The values
+in `sparseDepths` correspond to `sparsePages` in order. A depth of 0.45
+means the lowest measured content reaches 45% of the usable height.
+If the best draft still has a short interior page, the optional `relaxed`
+pass restores paragraph spacing in compact layouts and increases leading
+in long tables with a short continuation. It keeps explicit page breaks
+and cannot add a page to the draft named by `refinedFrom`. The default
+`pagination: normal` still uses one pass.
 
 ### Enlarged diagrams for screen reading
 

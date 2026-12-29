@@ -33,6 +33,28 @@ to keep such text exactly as written).
 Unknown keys are advisory findings; wrong types are errors with the
 expected type in the message.
 
+## Clickable page index
+
+Use `pageIndex: true` for one linked entry per physical PDF page, including
+the cover and chapter outline. The extra index sheets follow the document.
+The default is off. This setting is independent of `outline` and works in
+frontmatter, `typeset.yaml` and chapter manifests.
+
+With the index on, `indexSummaries` and `indexBacklinks` default to true.
+Turn off the former for a compact title list or the latter to hide the
+return link in the top left margin. Click any row to jump to its page.
+
+Automatic entries use the current heading and a local text excerpt.
+For a precise summary, inspect the final page first, then supply a short
+plain-text override. Page numbers start at 1. Recheck after repagination.
+
+```yaml
+pageIndex: true
+pageSummaries:
+  2: "本页按章节列出架构、测试与部署说明。"
+  5: "时序图展示渲染队列如何合并同类绘制命令。"
+```
+
 ## Running header
 
 A report or book longer than a few pages gives no sign of which chapter a page
@@ -143,6 +165,10 @@ force empty pages. Fenced code and inline examples stay literal.
 ```
 
 `pagination: balanced` compares normal, compact and open paragraph spacing.
+If a styled single-column layout still has short interior pages, an optional
+fourth pass restores the usual paragraph gaps in compact text and allows
+more line spacing in long tables with short continuations. Explicit page
+breaks remain in place. The extra pass cannot increase the winning page count.
 It never changes the font size or an author's specified image dimensions.
 The default is `normal`. Slides retain their section breaks. Short styled
 tables up to 180pt high move together, while longer tables may span pages.

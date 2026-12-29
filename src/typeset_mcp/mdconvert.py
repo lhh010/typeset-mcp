@@ -48,6 +48,7 @@ IMAGE_DIMENSION_RE = re.compile(
 )
 HEADING_LINE_RE = re.compile(r"(?m)^= (.+)$")
 MAKE_TITLE_CALL_RE = re.compile(r"(?m)^#doc-make-title\(\)\s*\n?")
+TABLE_SPACING_SLOT = "let ts-relax-tables = false"
 # md2typst 0.3.7 hard-codes mitex 0.2.6, whose prebuilt symbol spec predates
 # Typst 0.15's renames (partial, chevron.l/r). The package shipped here is 0.2.8,
 # so point generated imports at the copy that is actually resolved offline.
@@ -460,22 +461,27 @@ def _modern_style_block(theme: str, accent: str, font_family: str, heading_rule:
     # Slides have far more room, so every step is scaled up.
     slide = theme == "beamer"
     table_anchor = ""
+    table_spacing = ""
     table_break = "natural.height > 180pt"
     if theme not in ("beamer", "academic"):
         # Capture the cursor outside layout(). Inside it, here() follows the
         # table to the next page, oscillating between breaking and keeping.
         table_anchor = "let origin = here().position().y\n    block(height: 0pt, below: 0pt)[]"
         margin = (PAGE_HEIGHT_PT - image_area(theme)[1]) / 2
+        table_spacing = f"""{TABLE_SPACING_SLOT}
+      let body-height = if page.height == auto {{ 0pt }} else {{ page.height - {2 * margin:.2f}pt }}
+      let room = if page.height == auto {{ 0pt }} else {{ body-height + {margin:.2f}pt - origin }}
+      let tail = natural.height - room
+      // Only the extra balanced trial relaxes wrapped lines in a long table.
+      // Measure before changing leading so the condition cannot oscillate.
+      let short-tail = body-height > 0pt and natural.height > body-height and tail > 0pt and tail < body-height * 0.6
+      set par(leading: 0.96em) if ts-relax-tables and short-tail and par.leading == 0.58em"""
         table_break = f"""{{
-        let room = if page.height == auto {{ 0pt }} else {{
-          page.height - {margin:.2f}pt - origin
-        }}
-        let tail = natural.height - room
         // md2typst emits one table.header followed by row-major body cells.
         // A short distance does not predict a row count for tall wrapped cells.
         let rows = 1 + (it.children.len() - 1) / calc.max(1, it.columns.len())
         let regular = natural.height <= rows * {TABLE_ROW_LIMIT_PT}pt
-        let fits-next = page.height != auto and natural.height <= (page.height - {2 * margin:.2f}pt) * {TABLE_KEEP_FRACTION}
+        let fits-next = body-height > 0pt and natural.height <= body-height * {TABLE_KEEP_FRACTION}
         natural.height > 180pt and not (regular and fits-next and tail > 0pt and tail <= {TABLE_TAIL_PT}pt)
       }}"""
     chapter = 30 if slide else (16 if theme == "homework" else 22)
@@ -547,6 +553,7 @@ def _modern_style_block(theme: str, accent: str, font_family: str, heading_rule:
     layout(avail => {{
       {TABLE_BREAK_RULE}
       let natural = measure(it, width: avail.width)
+      {table_spacing}
       let width = calc.min(natural.width + 0.1pt, avail.width)
       {"set align(center)" if slide else ""}
       // Move a short table as a unit, including its closing rule.

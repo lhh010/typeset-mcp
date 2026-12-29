@@ -33,6 +33,12 @@ means the server could not complete the check.
 3. `typeset_document` — validates again, then builds
    `<stem>.build.typ` and `<stem>.build.pdf` beside the document. The
    generated Typst source is readable; inspect it when a compile fails.
+   When `pageIndex: true`, layout selection precedes one extra compile.
+   The build verifies links in both directions when backlinks are enabled.
+   Compare `pageIndex.sourcePages` with the final `pages` total. The
+   appendix starts at `pageIndex.firstPage`. Inspect excerpts on figure,
+   code and table pages. Use `pageSummaries` to override individual entries,
+   then rebuild. Keep overrides tied to the current physical page numbers.
 4. `audit_document` on the built PDF — findings come from the rendered
    output, not guesses. Fix errors; weigh advisories against what the
    reader will actually feel.
@@ -73,9 +79,14 @@ keys.
 ## Calibration
 
 - For `pagination: balanced`, inspect the receipt's `pagination` object.
-  A single page needs one pass. Multipage documents try up to three.
+  A single page needs one pass. Multipage documents try normal, compact
+  and open spacing. Styled single-column documents with remaining sparse
+  interior pages may try a fourth layout, `relaxed`. When present,
+  `refinedFrom` names the previous winner. This extra pass cannot increase
+  its page count. A failed trial is listed in `skipped`.
   Compare `pagination.candidates` for the page count, overflow count,
-  sparse interior pages and `nearEmptyPages` of each successful pass.
+  `sparsePages` and `nearEmptyPages` of each successful pass. The matching
+  `sparseDepths` are fractions of the usable height reached on those pages.
   A body ending within the first 15% of the usable height is near-empty.
   After overflow, an interior page like this offsets a one-page saving.
   A near-empty last page only breaks ties. The cover, contents and slides

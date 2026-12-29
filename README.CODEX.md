@@ -29,6 +29,10 @@
 
 工作区新增 `create_detail_views`，可将成品 PDF 中触发 `IMAGE_TEXT_SMALL` 的位图区域放大为独立图册。实现见 `details.py`，与审计共用 `quality.RasterInspector`。查看 `skipped` 及 `nextBatch`，图册使用自己的指纹发布。5 份脱敏 PDF 的本地验证记录见 `../field-test/codex/check-059/results.md`。
 
+图册提交为 `fd4ef7e`。此后的均衡分页增加可选的第四轮 `relaxed`，查看 `pagination.refinedFrom`、`selectedPages` 以及各候选的 `sparsePages` 和 `sparseDepths`。Windows Python 3.13 下通过 329 项测试。5 份脱敏报告共 86 页，游戏引擎报告仍为 34 页，评分从 88 升至 91。记录见 `../field-test/codex/check-060/results.md`。
+
+逐页索引见 `examples/page-index.md`。默认关闭，设 `pageIndex: true` 即可在正文定稿后追加索引。用 `indexSummaries`、`indexBacklinks` 分别控制梗概和回跳。按原 PDF 物理页码填写 `pageSummaries` 可覆盖本地摘句。见 `pageindex.py`、`data/pageindex.typ` 和 `tests/test_pageindex.py`。两份脱敏样本的 92 个新增链接已验证，记录见 `../field-test/codex/check-061/results.md`。
+
 使用 Python 3.12 或更高版本。在仓库目录运行以下命令。依赖范围以 `pyproject.toml` 和 `uv.lock` 为准。
 
 ```powershell
