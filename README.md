@@ -57,6 +57,7 @@ Or with uv:
 | `typeset_document` | Compile one .md to a draft PDF (`.build.pdf`) |
 | `typeset_project` | Build multi-chapter projects from a YAML manifest |
 | `audit_document` | Check PDF typography or inspect DOCX/PPTX source structure |
+| `create_detail_views` | Make a separate PDF of enlarged raster images with small labels |
 | `render_pages` | Render PDF pages, Word pages or PowerPoint slides directly to PNG |
 | `publish_document` | Copy draft to final destination with fingerprint check |
 | `inspect_document` | Report pages, fonts, metadata |
@@ -214,6 +215,25 @@ Local pixel analysis estimates the height of printed letter strokes from
 repeated bands of edges. It cannot read the words or recover font sizes.
 `recommendations` lists optional frontmatter keys, suggested values and
 reasons. It leaves existing choices and the Markdown file untouched.
+
+### Enlarged diagrams for screen reading
+
+When a diagram already fills the available width and `audit_document`
+reports `IMAGE_TEXT_SMALL`, call `create_detail_views(path="report.pdf",
+pages=[11, 16], lang="en")`. Omit `pages` to check the entire PDF. The
+default language is `zh`. The original file and pagination stay intact.
+
+Each sheet shows one visible figure region, its physical source page and
+the zoom factor. The target ink height is 8 pt, with a 1500 pt limit on
+the longer image edge. Enlargement cannot restore missing pixels. Review
+the result on screen, especially for overlapping objects and masked areas.
+Vector figures, rotated pages and nested PDF form objects need manual review.
+
+Check `skipped` and `nextBatch` even when `output` is null. Each call
+allows 24 views, 16 megapixels per source image and 120 megapixels of
+analysis. If `nextBatch` is non-null, reuse its `pages` and `start_image`
+with the same source and language. Each batch has its own draft PDF.
+Audit, render and publish it using the returned `fingerprint`.
 
 ### Long screenshots and page review
 

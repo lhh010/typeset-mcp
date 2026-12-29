@@ -29,6 +29,7 @@ EXPECTED_TOOLS = {
     "measure_document",
     "inspect_document",
     "audit_document",
+    "create_detail_views",
     "render_pages",
     "publish_document",
     "list_guides",

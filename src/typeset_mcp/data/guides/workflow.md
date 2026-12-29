@@ -36,6 +36,13 @@ means the server could not complete the check.
 4. `audit_document` on the built PDF — findings come from the rendered
    output, not guesses. Fix errors; weigh advisories against what the
    reader will actually feel.
+   For `IMAGE_TEXT_SMALL`, optionally call `create_detail_views` on the PDF
+   with physical `pages` and `lang` (`zh` or `en`). It renders the visible
+   figure regions into a separate draft. Check `metrics.imageChecksSkipped`
+   in the audit and `skipped` in the draft receipt. If `nextBatch` is
+   non-null, repeat with its `pages` and `start_image` on the same PDF.
+   Empty batches return `output: null`. Audit and preview each nonempty
+   draft, then publish with its own fingerprint. Keep the main PDF intact.
 5. `render_pages` — renders pages to PNG (first three come back inline)
    for a visual check before publishing; render only the pages that
    changed. Dense pages and diagrams deserve dpi 200: small text at the

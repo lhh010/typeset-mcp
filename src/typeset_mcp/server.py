@@ -12,6 +12,7 @@ from mcp.types import ToolAnnotations
 from . import __version__
 from ._version import server_status
 from .audit import audit_pdf, inspect_pdf
+from .details import create_detail_views as _create_detail_views
 from .engine import typeset_markdown
 from .errors import TypesetError
 from .guides import list_guides as _list_guides, read_guide as _read_guide
@@ -154,6 +155,21 @@ def audit_document(path: str) -> dict:
     """
     source = resolve(path)
     return audit_office(source) if source.suffix.lower() in OFFICE_FORMATS else audit_pdf(source)
+
+
+@mcp.tool(title="Create enlarged PDF detail views", annotations=WRITES, structured_output=False)
+@_tool
+def create_detail_views(path: str, pages: list[int] | None = None, lang: str = "zh",
+                        start_image: int = 1) -> dict:
+    """Create a separate draft PDF for raster images flagged IMAGE_TEXT_SMALL.
+
+    Select physical PDF pages starting at 1, or omit pages for all. Labels
+    use zh or en. Each sheet shows its source page and enlargement. Review
+    skipped. If nextBatch is present, repeat with its pages and start_image
+    (first image on the first selected page). No matches returns output=null. Otherwise
+    audit, render and publish the returned PDF using its own fingerprint.
+    """
+    return _create_detail_views(resolve(path), pages, lang, start_image)
 
 
 @mcp.tool(title="Render PDF, Word or PowerPoint pages as images", annotations=WRITES, structured_output=False)

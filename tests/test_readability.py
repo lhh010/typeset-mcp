@@ -2,15 +2,19 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 from pypdf import PdfReader
 
 from typeset_mcp.audit import PdfFinding, audit_pdf
+from typeset_mcp.details import create_detail_views
 from typeset_mcp.engine import compile_pdf, set_cache_dir, typeset_markdown
+from typeset_mcp.errors import TypesetError
 from typeset_mcp.imagecontent import analyse, inspect_image
 from typeset_mcp.mdconvert import markdown_to_typst
 from typeset_mcp.measure import measure_document
+from typeset_mcp.publish import publish
 from typeset_mcp.quality import quality_score
 
 
@@ -59,6 +63,87 @@ class ReadabilityTest(unittest.TestCase):
         self.assertAlmostEqual(report["metrics"]["imageInkHeightsPt"][0]["heights"][0],
                                pic["estimatedInkHeightPt"], delta=.03)
         self.assertTrue(report["ok"])
+
+    def test_detail_views_match_audit_and_publish_independently(self):
+        diagram().save(self.root / "lines.png")
+        pdf = self.build('#set page(width: 900pt, height: 1100pt, margin: 30pt)\n'
+                         'Large\n#image("lines.png", width: 700pt)\n#pagebreak()\n'
+                         'Small\n#image("lines.png", width: 200pt)\n'
+                         '#image("lines.png", width: 300pt)')
+        original = pdf.read_bytes()
+        self.assertEqual(audit_pdf(pdf)["counts"]["IMAGE_TEXT_SMALL"], 1)
+        result = create_detail_views(pdf, [2, 2], lang="en")
+        self.assertEqual([(v["sourcePage"], v["imageIndex"]) for v in result["views"]],
+                         [(2, 1), (2, 2)])
+        self.assertEqual(result["pages"], 2)
+        draft = Path(result["output"])
+        report = audit_pdf(draft)
+        self.assertTrue(report["ok"], report)
+        self.assertNotIn("IMAGE_TEXT_SMALL", report["counts"])
+        self.assertEqual(report["metrics"]["pages"], 2)
+        for p in report["metrics"]["imageInkHeightsPt"]:
+            self.assertAlmostEqual(p["heights"][0], 8, delta=.1)
+        self.assertIn("Source page 2", PdfReader(draft).pages[0].extract_text())
+        publish(draft, self.root / "final.pdf", expected_fingerprint=result["fingerprint"],
+                remove_source=True)
+        self.assertFalse(draft.exists())
+        self.assertEqual(pdf.read_bytes(), original)
+        self.assertTrue(pdf.with_suffix(".typ").exists())
+
+    def test_no_detail_views_no_file_and_invalid_requests(self):
+        pdf = self.build("No matching figures.")
+        before = set(self.root.iterdir())
+        self.assertIsNone(create_detail_views(pdf)["output"])
+        for args, code in ((dict(pages=[2]), "INVALID_PAGE"), (dict(lang="fr"), "INVALID_LANGUAGE")):
+            with self.assertRaises(TypesetError) as error:
+                create_detail_views(pdf, **args)
+            self.assertEqual(error.exception.code, code)
+        self.assertEqual(before, set(self.root.iterdir()))
+
+    def test_detail_view_preserves_visible_mask_and_excludes_other_page_content(self):
+        im = diagram()
+        ImageDraw.Draw(im).rectangle((350, 480, 650, 820), fill="red")
+        im.save(self.root / "lines.png")
+        pdf = self.build('#set page(width: 500pt, height: 550pt, margin: 0pt)\n'
+                         '#place(top + left, dx: 100pt, dy: 80pt, image("lines.png", width: 300pt))\n'
+                         '#place(top + left, dx: 195pt, dy: 210pt, rect(width: 110pt, '
+                         'height: 130pt, fill: black))\n#place(bottom)[Outside the figure]')
+        result = create_detail_views(pdf, lang="en")
+        page, = PdfReader(result["output"]).pages
+        self.assertNotIn("Outside", page.extract_text())
+        image, = page.images
+        crop = image.image.convert("RGB")
+        self.assertLess(max(crop.getpixel((crop.width // 2, crop.height // 2))), 10)
+        self.assertEqual(crop.size, (1000, 1300))
+
+    def test_detail_view_batches_and_audit_limits(self):
+        diagram().save(self.root / "lines.png")
+        pdf = self.build('#image("lines.png", width: 200pt)\n'
+                         '#image("lines.png", width: 200pt)')
+        with patch("typeset_mcp.details.MAX_VIEWS", 1):
+            first = create_detail_views(pdf)
+            self.assertEqual(first["nextBatch"], {"pages": [1], "start_image": 2})
+            second = create_detail_views(pdf, **first["nextBatch"])
+            self.assertEqual(second["views"][0]["imageIndex"], 2)
+            self.assertIsNone(second["nextBatch"])
+            self.assertNotEqual(first["output"], second["output"])
+            self.assertTrue(Path(first["output"]).is_file())
+        with patch("typeset_mcp.quality.MAX_PIXELS", 100):
+            self.assertEqual(create_detail_views(pdf)["skipped"], {"size": 2})
+            self.assertEqual(audit_pdf(pdf)["metrics"]["imageChecksSkipped"],
+                             [{"page": 1, "reasons": {"size": 2}}])
+
+    def test_extra_tall_detail_view_clamps_long_edge(self):
+        image = Image.new("RGB", (400, 3000), "white")
+        draw = ImageDraw.Draw(image)
+        draw.line((50, 0, 50, 2999), fill="black", width=3)
+        for y in range(50, 2900, 60):
+            for x in range(90, 300, 12):
+                draw.rectangle((x, y, x + 4, y + 11), fill="black")
+        image.save(self.root / "tall.png")
+        pdf = self.build('#image("tall.png", width: 65pt)')
+        view, = create_detail_views(pdf)["views"]
+        self.assertAlmostEqual(view["widthPt"] * 7.5, 1500, delta=.1)
 
     def test_explicit_size_and_manual_layout_remain_authoritative(self):
         diagram().save(self.root / "lines.png")

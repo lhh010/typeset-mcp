@@ -1,5 +1,6 @@
 """Explainable PDF checks shared with the pagination pass."""
 
+from collections import Counter
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -7,29 +8,40 @@ import pypdfium2 as pdfium
 from .imagecontent import MAX_PIXELS, analyse
 
 
-def _image_ink(obj, height, remaining):
-    """Estimate visible ink using the embedded pixels and their final PDF scale."""
-    try:
-        width_px, height_px = obj.get_px_size()
-        pixels = width_px * height_px
-        if not pixels or pixels > min(remaining, MAX_PIXELS):
-            return None, remaining
-        remaining -= pixels
-        # Axis-aligned bounds are unreliable for rotated or skewed images.
-        matrix = obj.get_matrix()
-        if abs(matrix.b) > .01 or abs(matrix.c) > .01:
-            return None, remaining
-        bitmap = obj.get_bitmap()
-        profile = analyse(bitmap.to_pil())
-        return profile.ink_height(height / height_px), remaining
-    except (pdfium.PdfiumError, OSError, ValueError, RuntimeError):
-        return None, remaining
+class RasterInspector:
+    """Use the same final PDF scale and decoding budget for audits and detail views."""
+
+    def __init__(self):
+        self.remaining = 120_000_000
+        self.skipped = Counter()
+
+    def ink_height(self, obj, height):
+        try:
+            width_px, height_px = obj.get_px_size()
+            pixels = width_px * height_px
+            if not pixels or pixels > MAX_PIXELS:
+                self.skipped["size"] += 1
+                return None
+            if pixels > self.remaining:
+                self.skipped["budget"] += 1
+                return None
+            matrix = obj.get_matrix()
+            if abs(matrix.b) > .01 or abs(matrix.c) > .01:
+                self.skipped["transform"] += 1
+                return None
+            self.remaining -= pixels
+            # PIL can share the foreign PDFium buffer. Let its owner release it.
+            bitmap = obj.get_bitmap()
+            return analyse(bitmap.to_pil()).ink_height(height / height_px)
+        except (pdfium.PdfiumError, OSError, ValueError, RuntimeError):
+            self.skipped["decode"] += 1
+            return None
 
 
 def page_geometry(path: Path, *, check_images=False) -> list[dict]:
     """Measure text and raster bounds, ignoring text in running margin bands."""
     pages = []
-    remaining = 120_000_000  # Limit cumulative decoding; skip entirely during layout trials.
+    inspector = RasterInspector()
     with pdfium.PdfDocument(path) as doc:
         for number, page in enumerate(doc, 1):
             width, height = page.get_size()
@@ -39,6 +51,8 @@ def page_geometry(path: Path, *, check_images=False) -> list[dict]:
             images = 0
             image_bottom = height
             ink_heights = []
+            if check_images:
+                inspector.skipped.clear()
             try:
                 for obj in page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_TEXT,
                                                     pdfium.raw.FPDF_PAGEOBJ_IMAGE]):
@@ -50,8 +64,8 @@ def page_geometry(path: Path, *, check_images=False) -> list[dict]:
                     if obj.type == pdfium.raw.FPDF_PAGEOBJ_IMAGE:
                         images += 1
                         image_bottom = min(image_bottom, low)
-                        if check_images and remaining > 0:
-                            ink, remaining = _image_ink(obj, high - low, remaining)
+                        if check_images:
+                            ink = inspector.ink_height(obj, high - low)
                             if ink is not None:
                                 ink_heights.append(ink)
                     elif (low + high) / 2 < height * .07 or (low + high) / 2 > height * .93:
@@ -72,6 +86,7 @@ def page_geometry(path: Path, *, check_images=False) -> list[dict]:
                 pages.append(dict(page=number, depth=round(depth, 3), overflow=overflow,
                                   images=images, landscape=width > height, rightmost=rightmost,
                                   contents=contents, inkHeightsPt=ink_heights,
+                                  skippedImages=dict(inspector.skipped),
                                   imageAtFoot=images > 0 and image_bottom < height * .2
                                   and abs(image_bottom - bottom) < 3))
             finally:

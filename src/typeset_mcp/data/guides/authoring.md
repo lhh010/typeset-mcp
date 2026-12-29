@@ -64,6 +64,8 @@ image may be a photograph or a screenshot of a scene.
 shapes at the smallest planned scale. The estimate is omitted when there
 is too little evidence. An `IMAGE_TEXT_SMALL` warning below 5pt suggests
 checking the diagram at print size or adding a separate enlarged view.
+If the layout is already full, use `create_detail_views` on the built PDF
+to make an optional screen-reading supplement without repaginating the text.
 
 To present a set of two to four related images under one caption, leave
 the first alt texts empty, then put the common caption and label on the

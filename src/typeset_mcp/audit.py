@@ -610,7 +610,7 @@ def audit_pdf(path: Path) -> dict:
             findings.append(PdfFinding(
                 "IMAGE_TEXT_SMALL", "advisory", page["page"],
                 f"{len(small)} raster image(s) with possible small labels, estimated ink height as low as {min(small):.1f}pt",
-                "Inspect at print size. Enlarge the image or add a detail view. This is a pixel estimate, not a font measurement.",
+                "Inspect at print size. Enlarge the image or use create_detail_views for a separate PDF. Ink height is a pixel estimate.",
             ))
     body_sizes: Counter[float] = Counter()
     page_walks: list[dict] = []
@@ -883,6 +883,8 @@ def audit_pdf(path: Path) -> dict:
             "tableGeometry": table_geometry,
             "imageInkHeightsPt": [{"page": p["page"], "heights": p["inkHeightsPt"]}
                                   for p in geometry if p["inkHeightsPt"]][:32],
+            "imageChecksSkipped": [{"page": p["page"], "reasons": p["skippedImages"]}
+                                   for p in geometry if p["skippedImages"]][:32],
             "linksInternal": links_internal,
             "linksExternal": links_external,
             "bottomSmallChars": bottom_small_chars,

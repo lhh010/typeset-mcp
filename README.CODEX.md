@@ -27,6 +27,8 @@
 
 ## 开发和验证
 
+工作区新增 `create_detail_views`，可将成品 PDF 中触发 `IMAGE_TEXT_SMALL` 的位图区域放大为独立图册。实现见 `details.py`，与审计共用 `quality.RasterInspector`。查看 `skipped` 及 `nextBatch`，图册使用自己的指纹发布。5 份脱敏 PDF 的本地验证记录见 `../field-test/codex/check-059/results.md`。
+
 使用 Python 3.12 或更高版本。在仓库目录运行以下命令。依赖范围以 `pyproject.toml` 和 `uv.lock` 为准。
 
 ```powershell
